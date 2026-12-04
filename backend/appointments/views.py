@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from accounts.permissions import IsAdmin, IsAdminOrReceptionist, IsAdminOrDoctorOrReceptionist, IsPatient
 from .models import Appointment
+from .utils import get_active_slot_appointments
 from .serializers import (
     AppointmentSerializer,
     AppointmentCreateSerializer,
@@ -206,18 +207,24 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         else:
             slots_to_check = MORNING_SLOTS + AFTERNOON_SLOTS
 
+        active_appointments = get_active_slot_appointments()
+
         if doctor_id and doctor_id not in ['auto', '', 'null', 'undefined']:
-            booked = list(Appointment.objects.filter(
+            booked = list(active_appointments.filter(
                 appointment_date=date_str,
                 doctor_id=doctor_id,
                 time_slot__in=slots_to_check
-            ).exclude(status='cancelled').values_list('time_slot', flat=True))
+            ).values_list('time_slot', flat=True))
             return Response({'booked_slots': booked})
         else:
-            active_doctors = Doctor.objects.filter(is_active=True)
+            active_doctors = Doctor.objects.filter(is_available=True)
             eligible_doctors = []
             for doc in active_doctors:
-                sched = DoctorSchedule.objects.filter(doctor=doc, date=date_str, is_working=True).first()
+                sched = DoctorSchedule.objects.filter(
+                    doctor=doc,
+                    date=date_str,
+                    status__in=['registered', 'approved', 'modified']
+                ).first()
                 if sched:
                     if session == 'morning' and not sched.has_morning():
                         continue
@@ -230,11 +237,11 @@ class AppointmentViewSet(viewsets.ModelViewSet):
 
             booked = []
             for slot in slots_to_check:
-                booked_doc_count = Appointment.objects.filter(
+                booked_doc_count = active_appointments.filter(
                     appointment_date=date_str,
                     doctor__in=eligible_doctors,
                     time_slot=slot
-                ).exclude(status='cancelled').values('doctor').distinct().count()
+                ).values('doctor').distinct().count()
 
                 if booked_doc_count >= len(eligible_doctors):
                     booked.append(slot)

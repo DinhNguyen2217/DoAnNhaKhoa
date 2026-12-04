@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Card, Form, Input, Button, Typography, Alert, Divider, Space, Tag } from 'antd'
-import { UserOutlined, LockOutlined, HeartOutlined } from '@ant-design/icons'
+import { UserOutlined, LockOutlined, HeartOutlined, ArrowLeftOutlined } from '@ant-design/icons'
 import { useNavigate, Link } from 'react-router-dom'
 import { login } from '../../api/auth'
 import { useAuth } from '../../context/AuthContext'
@@ -26,7 +26,7 @@ export default function Login() {
       if (role === 'admin') navigate('/admin/dashboard')
       else if (role === 'receptionist') navigate('/receptionist/dashboard')
       else if (role === 'doctor') navigate('/doctor/dashboard')
-      else navigate('/patient/dashboard')
+      else navigate('/')
     } catch (err) {
       const msg = err.response?.data?.detail || err.response?.data?.non_field_errors?.[0] || 'Tên đăng nhập hoặc mật khẩu không chính xác.'
       toast.error(msg)
@@ -57,6 +57,11 @@ export default function Login() {
           overflow: 'hidden'
         }}
       >
+        <div style={{ marginBottom: 12 }}>
+          <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#0050b3', fontWeight: 500 }}>
+            <ArrowLeftOutlined /> Quay lại Trang chủ
+          </Link>
+        </div>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div style={{
             display: 'inline-flex',

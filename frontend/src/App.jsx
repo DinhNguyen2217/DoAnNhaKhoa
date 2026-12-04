@@ -47,15 +47,14 @@ import PatientBooking from './pages/patient/Booking'
 import PatientAppointments from './pages/patient/Appointments'
 import PatientMedicalRecords from './pages/patient/MedicalRecords'
 
-function RootRedirect() {
+function HomePageRoute() {
   const { user, loading } = useAuth()
-  if (loading) return null
-  if (!user) return <Navigate to="/patient/dashboard" replace />
-
-  if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />
-  if (user.role === 'receptionist') return <Navigate to="/receptionist/dashboard" replace />
-  if (user.role === 'doctor') return <Navigate to="/doctor/dashboard" replace />
-  return <Navigate to="/patient/dashboard" replace />
+  if (!loading && user) {
+    if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />
+    if (user.role === 'receptionist') return <Navigate to="/receptionist/dashboard" replace />
+    if (user.role === 'doctor') return <Navigate to="/doctor/dashboard" replace />
+  }
+  return <PatientLayout />
 }
 
 export default function App() {
@@ -74,8 +73,10 @@ export default function App() {
         <BrowserRouter>
           <Toaster position="top-right" toastOptions={{ duration: 3000 }} />
           <Routes>
-            {/* Root & Public Routes */}
-            <Route path="/" element={<RootRedirect />} />
+            {/* Root & Public Clinic Home Routes */}
+            <Route path="/" element={<HomePageRoute />}>
+              <Route index element={<PatientDashboard />} />
+            </Route>
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
 
@@ -168,7 +169,7 @@ export default function App() {
             </Route>
 
             {/* Fallback */}
-            <Route path="*" element={<Navigate to="/patient/dashboard" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
       </AuthProvider>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Card, Form, Input, Button, Typography, Row, Col, Select, DatePicker } from 'antd'
-import { UserOutlined, LockOutlined, PhoneOutlined, MailOutlined, HeartOutlined } from '@ant-design/icons'
+import { UserOutlined, LockOutlined, PhoneOutlined, MailOutlined, HeartOutlined, ArrowLeftOutlined } from '@ant-design/icons'
 import { useNavigate, Link } from 'react-router-dom'
 import { register } from '../../api/auth'
 import toast from 'react-hot-toast'
@@ -63,6 +63,11 @@ export default function Register() {
           borderRadius: 16
         }}
       >
+        <div style={{ marginBottom: 12 }}>
+          <Link to="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#0050b3', fontWeight: 500 }}>
+            <ArrowLeftOutlined /> Quay lại Trang chủ
+          </Link>
+        </div>
         <div style={{ textAlign: 'center', marginBottom: 20 }}>
           <HeartOutlined style={{ fontSize: 32, color: '#1890ff', marginBottom: 8 }} />
           <Title level={3} style={{ margin: 0, color: '#003366' }}>ĐĂNG KÝ TÀI KHOẢN BỆNH NHÂN</Title>

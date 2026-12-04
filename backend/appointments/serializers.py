@@ -5,6 +5,7 @@ from doctors.serializers import DoctorSerializer
 from services.serializers import ServiceSerializer
 from doctors.models import Doctor
 from .models import Appointment
+from .utils import get_active_slot_appointments
 
 MORNING_SLOTS = [
     '08:00 - 08:30', '08:30 - 09:00', '09:00 - 09:30', '09:30 - 10:00',
@@ -121,6 +122,7 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
             )
 
         from schedules.models import DoctorSchedule
+        active_appointments = get_active_slot_appointments()
 
         # TRƯỜNG HỢP 1: Bệnh nhân để phòng khám tự sắp xếp bác sĩ (doctor is None)
         if not doctor:
@@ -136,7 +138,7 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
                 sched = DoctorSchedule.objects.filter(
                     doctor=doc,
                     date=appointment_date,
-                    status__in=['registered', 'approved']
+                    status__in=['registered', 'approved', 'modified']
                 ).first()
                 if sched:
                     if session == 'morning' and not sched.has_morning():
@@ -145,19 +147,18 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
                         continue
 
                 # Kiểm tra xem bác sĩ này đã bị ai đặt khung giờ time_slot này chưa
-                slot_taken = Appointment.objects.filter(
+                slot_taken = active_appointments.filter(
                     doctor=doc,
                     appointment_date=appointment_date,
                     time_slot=time_slot
-                ).exclude(status='cancelled').exists()
+                ).exists()
                 if slot_taken:
                     continue  # Bác sĩ này đã kín slot này, tìm bác sĩ khác
 
-                count = Appointment.objects.filter(
+                count = active_appointments.filter(
                     doctor=doc,
                     appointment_date=appointment_date,
                     session=session,
-                    status__in=['confirmed', 'pending', 'checked_in', 'in_progress'],
                 ).count()
 
                 if count < min_count:
@@ -176,7 +177,7 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
         schedule = DoctorSchedule.objects.filter(
             doctor=doctor,
             date=appointment_date,
-            status__in=['registered', 'approved']
+            status__in=['registered', 'approved', 'modified']
         ).first()
 
         # Nếu bác sĩ chưa đăng ký trước cho ngày này, hệ thống tự động khởi tạo lịch làm việc
@@ -199,17 +200,17 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
                 {'session': f'Bác sĩ {doctor.user.get_full_name() or doctor.user.username} không có ca làm việc Buổi chiều ngày {date_text}. Quý khách vui lòng chọn ca Sáng hoặc để phòng khám tự sắp xếp bác sĩ.'}
             )
 
-        # KIỂM TRA QUY TẮC KHÓA KHUNG GIỜ: Đã có ai đặt khung giờ này của bác sĩ này chưa (trừ khi đã hủy)
-        slot_conflict = Appointment.objects.filter(
+        # KIỂM TRA QUY TẮC KHÓA KHUNG GIỜ: Chỉ khóa nếu khung giờ đang có lịch hoạt động (chưa hủy và chưa hoàn tất thanh toán)
+        slot_conflict = active_appointments.filter(
             doctor=doctor,
             appointment_date=appointment_date,
             time_slot=time_slot
-        ).exclude(status='cancelled').exists()
+        ).exists()
 
         if slot_conflict:
             doc_name = doctor.user.get_full_name() or doctor.user.username
             raise serializers.ValidationError(
-                {'time_slot': f"Khung giờ {time_slot} ngày {date_text} của Bác sĩ {doc_name} đã có người đặt trước. Quý khách vui lòng chọn khung giờ khác (khung giờ này chỉ mở lại nếu khách hàng trước hủy lịch)!"}
+                {'time_slot': f"Khung giờ {time_slot} ngày {date_text} của Bác sĩ {doc_name} đã có người đặt trước. Quý khách vui lòng chọn khung giờ khác (khung giờ này sẽ mở lại khi lịch hẹn hoàn tất thanh toán hoặc bị hủy)!"}
             )
 
         data['schedule'] = schedule

@@ -56,7 +56,7 @@ export default function PatientLayout() {
   const handleLogout = async () => {
     try { await logout(localStorage.getItem('refresh_token')) } catch {}
     logoutUser()
-    navigate('/login')
+    navigate('/')
     toast.success('Đã đăng xuất')
   }
 
@@ -86,7 +86,7 @@ export default function PatientLayout() {
         {/* Brand Logo */}
         <div
           style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', flexShrink: 0 }}
-          onClick={() => navigate('/patient/dashboard')}
+          onClick={() => navigate('/')}
         >
           <div style={{
             width: 42,
@@ -110,7 +110,7 @@ export default function PatientLayout() {
         {/* Menu Navigation */}
         <Menu
           mode="horizontal"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[location.pathname === '/' ? '/patient/dashboard' : location.pathname]}
           items={menuItems}
           onClick={({ key }) => handleNavClick(key)}
           style={{ flex: 1, justifyContent: 'center', borderBottom: 0, fontSize: 14, fontWeight: 500 }}
@@ -127,11 +127,11 @@ export default function PatientLayout() {
             </Dropdown>
           ) : (
             <Space>
-              <Button onClick={() => navigate('/login')} style={{ borderRadius: 6 }}>
+              <Button onClick={() => navigate('/login')} style={{ borderRadius: 6, fontWeight: 600 }}>
                 Đăng nhập
               </Button>
-              <Button type="primary" onClick={() => navigate('/register')} style={{ borderRadius: 6, background: '#0050b3' }}>
-                Đăng ký
+              <Button type="primary" onClick={() => navigate('/register')} style={{ borderRadius: 6, background: '#0050b3', fontWeight: 600 }}>
+                Đăng ký ngay
               </Button>
             </Space>
           )}

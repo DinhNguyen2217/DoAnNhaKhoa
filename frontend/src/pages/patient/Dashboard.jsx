@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   Row, Col, Card, Button, Typography, Tag, Space, Divider,
-  Spin, Badge, Form, Input, Alert, Carousel
+  Spin, Badge, Form, Input, Alert, Carousel, Modal
 } from 'antd'
 import {
   PlusCircleOutlined, CalendarOutlined, MedicineBoxOutlined,
@@ -26,6 +26,7 @@ export default function PatientDashboard() {
   const [doctors, setDoctors] = useState([])
   const [services, setServices] = useState([])
   const [loading, setLoading] = useState(true)
+  const [authPromptOpen, setAuthPromptOpen] = useState(false)
   const [contactForm] = Form.useForm()
   const navigate = useNavigate()
   const carouselRef = useRef(null)
@@ -105,8 +106,7 @@ export default function PatientDashboard() {
 
   const handleBookingClick = (doctorId = null, serviceId = null) => {
     if (!user) {
-      toast('Vui lòng đăng nhập hoặc đăng ký tài khoản để tiến hành đặt lịch khám!', { icon: 'ℹ️' })
-      navigate('/login')
+      setAuthPromptOpen(true)
       return
     }
     navigate('/patient/booking', { state: { doctorId, serviceId } })
@@ -484,10 +484,10 @@ export default function PatientDashboard() {
                 </div>
                 <div>
                   <Text strong style={{ color: '#002244', fontSize: 14, display: 'block' }}>
-                    Đặt Cọc 100k Giữ Chỗ
+                    Khung Giờ 30 Phút
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Trừ trực tiếp khi đến thăm khám
+                    Không chờ đợi, không cần cọc trước
                   </Text>
                 </div>
               </div>
@@ -546,7 +546,7 @@ export default function PatientDashboard() {
                 <ClockCircleOutlined style={{ fontSize: 40, color: '#722ed1', marginBottom: 16 }} />
                 <Title level={4} style={{ color: '#003366' }}>Đặt Lịch Tiện Lợi</Title>
                 <Paragraph style={{ color: '#666', fontSize: 13 }}>
-                  Đặt lịch online 24/7 kèm cọc 100k giữ chỗ. Dễ dàng đổi lịch khám linh hoạt qua kênh Zalo phòng khám khi có việc bận.
+                  Đặt lịch online 24/7 theo khung giờ 30 phút. Dễ dàng tự hủy trong 30 phút đầu hoặc đổi lịch qua Zalo phòng khám.
                 </Paragraph>
               </Card>
             </Col>
@@ -836,7 +836,7 @@ export default function PatientDashboard() {
                   📞 <strong>Hotline tư vấn:</strong> <strong style={{ color: '#0050b3' }}>0901.234.567</strong>
                 </p>
                 <p style={{ fontSize: 14, margin: '8px 0' }}>
-                  💬 <strong>Zalo hỗ trợ cọc & dời lịch:</strong> <strong style={{ color: '#52c41a' }}>0901.234.567</strong>
+                  💬 <strong>Zalo hỗ trợ đặt lịch & dời lịch:</strong> <strong style={{ color: '#52c41a' }}>0901.234.567</strong>
                 </p>
                 <p style={{ fontSize: 14, margin: '8px 0' }}>
                   ✉️ <strong>Email hỗ trợ:</strong> info@nhakhoadanang.com
@@ -876,6 +876,44 @@ export default function PatientDashboard() {
         </section>
 
       </div>
+
+      <Modal
+        title="Đăng nhập hoặc Đăng ký để đặt lịch khám"
+        open={authPromptOpen}
+        onCancel={() => setAuthPromptOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setAuthPromptOpen(false)}>
+            Để sau
+          </Button>,
+          <Button
+            key="login"
+            onClick={() => {
+              setAuthPromptOpen(false)
+              navigate('/login')
+            }}
+          >
+            Đăng nhập
+          </Button>,
+          <Button
+            key="register"
+            type="primary"
+            style={{ background: '#0050b3' }}
+            onClick={() => {
+              setAuthPromptOpen(false)
+              navigate('/register')
+            }}
+          >
+            Đăng ký ngay
+          </Button>
+        ]}
+      >
+        <Paragraph style={{ marginTop: 8, marginBottom: 4 }}>
+          Bạn đã tham khảo xong các dịch vụ và đội ngũ bác sĩ của phòng khám.
+        </Paragraph>
+        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          Vui lòng bấm <strong>Đăng nhập</strong> (nếu đã có tài khoản) hoặc <strong>Đăng ký ngay</strong> (nếu là bệnh nhân mới) để tiến hành chọn khung giờ 30 phút và lưu hồ sơ bệnh án cá nhân!
+        </Paragraph>
+      </Modal>
     </div>
   )
 }

@@ -151,12 +151,19 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
             invoice.save()
 
     def update(self, request, *args, **kwargs):
+        from django.utils import timezone
         instance = self.get_object()
         user = request.user
         # Bác sĩ chỉ sửa hồ sơ của mình
         if user.role == 'doctor' and instance.doctor != user.doctor_profile:
             return Response({'detail': 'Không có quyền.'}, status=status.HTTP_403_FORBIDDEN)
-        return super().update(request, *args, **kwargs)
+        response = super().update(request, *args, **kwargs)
+        instance.refresh_from_db()
+        if instance.is_completed and instance.appointment and instance.appointment.status != 'completed':
+            instance.appointment.status = 'completed'
+            instance.appointment.completed_at = timezone.now()
+            instance.appointment.save()
+        return response
 
     @action(detail=True, methods=['post'], url_path='complete', permission_classes=[IsDoctor])
     def complete_record(self, request, pk=None):

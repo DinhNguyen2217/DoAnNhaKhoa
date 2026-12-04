@@ -21,11 +21,13 @@ import Register from './pages/auth/Register'
 import AdminDashboard from './pages/admin/Dashboard'
 import Accounts from './pages/admin/Accounts'
 import Doctors from './pages/admin/Doctors'
+import Staff from './pages/admin/Staff'
 import Patients from './pages/admin/Patients'
 import Services from './pages/admin/Services'
 import Statistics from './pages/admin/Statistics'
 import Payroll from './pages/admin/Payroll'
 import AdminExaminationHistory from './pages/admin/ExaminationHistory'
+import Profile from './pages/common/Profile'
 
 // Receptionist Pages
 import ReceptionistDashboard from './pages/receptionist/Dashboard'
@@ -93,11 +95,13 @@ export default function App() {
               <Route path="dashboard" element={<AdminDashboard />} />
               <Route path="accounts" element={<Accounts />} />
               <Route path="doctors" element={<Doctors />} />
+              <Route path="staff" element={<Staff />} />
               <Route path="patients" element={<Patients />} />
               <Route path="examination-history" element={<AdminExaminationHistory />} />
               <Route path="services" element={<Services />} />
               <Route path="payroll" element={<Payroll />} />
               <Route path="statistics" element={<Statistics />} />
+              <Route path="profile" element={<Profile />} />
             </Route>
 
             {/* Receptionist Routes */}
@@ -115,6 +119,7 @@ export default function App() {
               <Route path="attendance" element={<ReceptionistAttendance />} />
               <Route path="reception" element={<ReceptionistReception />} />
               <Route path="invoices" element={<ReceptionistInvoices />} />
+              <Route path="profile" element={<Profile />} />
             </Route>
 
             {/* Doctor Routes */}
@@ -132,6 +137,7 @@ export default function App() {
               <Route path="patients" element={<DoctorPatients />} />
               <Route path="examination" element={<DoctorExamination />} />
               <Route path="history" element={<DoctorExaminationHistory />} />
+              <Route path="profile" element={<Profile />} />
             </Route>
 
             {/* Patient & Public Clinic Portal Routes */}
@@ -162,6 +168,14 @@ export default function App() {
                 element={
                   <ProtectedRoute allowedRoles={['patient', 'admin']}>
                     <PatientMedicalRecords />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="profile"
+                element={
+                  <ProtectedRoute allowedRoles={['patient', 'admin']}>
+                    <Profile />
                   </ProtectedRoute>
                 }
               />

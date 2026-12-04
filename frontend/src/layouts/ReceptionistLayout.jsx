@@ -5,7 +5,7 @@ import {
   DashboardOutlined, CalendarOutlined, CheckCircleOutlined,
   UserAddOutlined, FileTextOutlined, LogoutOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined, HeartOutlined, UserOutlined,
-  ClockCircleOutlined
+  ClockCircleOutlined, IdcardOutlined
 } from '@ant-design/icons'
 import { useAuth } from '../context/AuthContext'
 import { logout } from '../api/auth'
@@ -34,8 +34,16 @@ export default function ReceptionistLayout() {
   }
 
   const userMenu = {
-    items: [{ key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true }],
-    onClick: ({ key }) => { if (key === 'logout') handleLogout() }
+    items: [
+      { key: 'role', label: <Text type="secondary">Chức vụ: Nhân viên Lễ tân</Text>, disabled: true },
+      { type: 'divider' },
+      { key: 'profile', icon: <IdcardOutlined />, label: 'Thông tin cá nhân' },
+      { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true }
+    ],
+    onClick: ({ key }) => {
+      if (key === 'profile') navigate('/receptionist/profile')
+      else if (key === 'logout') handleLogout()
+    }
   }
 
   return (
@@ -56,7 +64,7 @@ export default function ReceptionistLayout() {
           </div>
           <Dropdown menu={userMenu} placement="bottomRight">
             <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Avatar style={{ background: '#52c41a' }} icon={<UserOutlined />} />
+              <Avatar src={user?.avatar} style={{ background: '#52c41a' }} icon={<UserOutlined />} />
               <Text strong>{user?.first_name} {user?.last_name || user?.username}</Text>
             </div>
           </Dropdown>

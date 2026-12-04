@@ -4,7 +4,8 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   DashboardOutlined, UserOutlined, MedicineBoxOutlined, TeamOutlined,
   ToolOutlined, BarChartOutlined, LogoutOutlined, MenuFoldOutlined,
-  MenuUnfoldOutlined, HeartOutlined, DollarCircleOutlined, HistoryOutlined
+  MenuUnfoldOutlined, HeartOutlined, DollarCircleOutlined, HistoryOutlined,
+  SolutionOutlined, IdcardOutlined
 } from '@ant-design/icons'
 import { useAuth } from '../context/AuthContext'
 import { logout } from '../api/auth'
@@ -23,6 +24,7 @@ export default function AdminLayout() {
     { key: '/admin/dashboard', icon: <DashboardOutlined />, label: 'Tổng quan' },
     { key: '/admin/accounts', icon: <UserOutlined />, label: 'Tài khoản' },
     { key: '/admin/doctors', icon: <MedicineBoxOutlined />, label: 'Bác sĩ' },
+    { key: '/admin/staff', icon: <SolutionOutlined />, label: 'Nhân viên' },
     { key: '/admin/patients', icon: <TeamOutlined />, label: 'Bệnh nhân' },
     { key: '/admin/examination-history', icon: <HistoryOutlined />, label: 'Lịch sử khám bệnh' },
     { key: '/admin/services', icon: <ToolOutlined />, label: 'Dịch vụ' },
@@ -42,9 +44,14 @@ export default function AdminLayout() {
 
   const userMenu = {
     items: [
+      { key: 'profile', icon: <IdcardOutlined />, label: 'Thông tin cá nhân' },
+      { type: 'divider' },
       { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true },
     ],
-    onClick: ({ key }) => { if (key === 'logout') handleLogout() }
+    onClick: ({ key }) => {
+      if (key === 'profile') navigate('/admin/profile')
+      else if (key === 'logout') handleLogout()
+    }
   }
 
   return (
@@ -69,7 +76,7 @@ export default function AdminLayout() {
           </div>
           <Dropdown menu={userMenu} placement="bottomRight">
             <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Avatar style={{ background: '#1890ff' }} icon={<UserOutlined />} />
+              <Avatar src={user?.avatar} style={{ background: '#1890ff' }} icon={<UserOutlined />} />
               <Text strong>{user?.first_name} {user?.last_name || user?.username}</Text>
               <Badge color="red" text="Admin" />
             </div>

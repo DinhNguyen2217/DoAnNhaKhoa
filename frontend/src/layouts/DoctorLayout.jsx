@@ -4,7 +4,8 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import {
   DashboardOutlined, CalendarOutlined, TeamOutlined,
   MedicineBoxOutlined, LogoutOutlined, MenuFoldOutlined,
-  MenuUnfoldOutlined, HeartOutlined, UserOutlined, HistoryOutlined
+  MenuUnfoldOutlined, HeartOutlined, UserOutlined, HistoryOutlined,
+  IdcardOutlined
 } from '@ant-design/icons'
 import { useAuth } from '../context/AuthContext'
 import { logout } from '../api/auth'
@@ -33,8 +34,16 @@ export default function DoctorLayout() {
   }
 
   const userMenu = {
-    items: [{ key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true }],
-    onClick: ({ key }) => { if (key === 'logout') handleLogout() }
+    items: [
+      { key: 'role', label: <Text type="secondary">Chức vụ: Bác sĩ chuyên khoa</Text>, disabled: true },
+      { type: 'divider' },
+      { key: 'profile', icon: <IdcardOutlined />, label: 'Thông tin cá nhân' },
+      { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true }
+    ],
+    onClick: ({ key }) => {
+      if (key === 'profile') navigate('/doctor/profile')
+      else if (key === 'logout') handleLogout()
+    }
   }
 
   return (
@@ -55,7 +64,7 @@ export default function DoctorLayout() {
           </div>
           <Dropdown menu={userMenu} placement="bottomRight">
             <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Avatar style={{ background: '#1677ff' }} icon={<UserOutlined />} />
+              <Avatar src={user?.avatar} style={{ background: '#1677ff' }} icon={<UserOutlined />} />
               <Text strong>BS. {user?.first_name} {user?.last_name || user?.username}</Text>
             </div>
           </Dropdown>

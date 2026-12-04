@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react'
-import { Table, Card, Button, Input, Select, Space, Tag, Modal, Form, Switch, Typography, Popconfirm } from 'antd'
-import { UserAddOutlined, SearchOutlined, LockOutlined, ReloadOutlined } from '@ant-design/icons'
-import { getUsers, createUser, toggleActive, resetPassword } from '../../api/users'
-import { ROLE_LABELS, ROLE_COLORS, formatDate } from '../../utils/helpers'
+import { Table, Card, Button, Input, Select, Space, Tag, Modal, Form, Switch, Typography, Popconfirm, Alert, Avatar } from 'antd'
+import { SearchOutlined, LockOutlined, ReloadOutlined, UserOutlined, InfoCircleOutlined } from '@ant-design/icons'
+import { getUsers, toggleActive, resetPassword } from '../../api/users'
+import { ROLE_LABELS, ROLE_COLORS } from '../../utils/helpers'
 import toast from 'react-hot-toast'
 
-const { Title } = Typography
+const { Title, Text } = Typography
 const { Option } = Select
 
 export default function Accounts() {
@@ -13,10 +13,8 @@ export default function Accounts() {
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
-  const [isModalOpen, setIsModalOpen] = useState(false)
   const [resetModalOpen, setResetModalOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState(null)
-  const [form] = Form.useForm()
   const [resetForm] = Form.useForm()
 
   useEffect(() => {
@@ -35,18 +33,6 @@ export default function Accounts() {
       toast.error('Không thể tải danh sách tài khoản.')
     } finally {
       setLoading(false)
-    }
-  }
-
-  const handleCreate = async (values) => {
-    try {
-      await createUser(values)
-      toast.success('Tạo tài khoản người dùng thành công!')
-      setIsModalOpen(false)
-      form.resetFields()
-      fetchUsers()
-    } catch (err) {
-      toast.error(err.response?.data?.username?.[0] || 'Lỗi khi tạo tài khoản.')
     }
   }
 
@@ -76,7 +62,12 @@ export default function Accounts() {
       title: 'Tên đăng nhập',
       dataIndex: 'username',
       key: 'username',
-      render: (u) => <strong>{u}</strong>
+      render: (u, r) => (
+        <Space>
+          <Avatar size="small" src={r.avatar} icon={<UserOutlined />} style={{ backgroundColor: '#1890ff' }} />
+          <strong>{u}</strong>
+        </Space>
+      )
     },
     {
       title: 'Họ và tên',
@@ -121,7 +112,11 @@ export default function Accounts() {
         <Button
           size="small"
           icon={<LockOutlined />}
-          onClick={() => { setSelectedUser(record); setResetModalOpen(true) }}
+          onClick={() => {
+            setSelectedUser(record)
+            resetForm.resetFields()
+            setResetModalOpen(true)
+          }}
         >
           Đổi mật khẩu
         </Button>
@@ -131,12 +126,21 @@ export default function Accounts() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ marginBottom: 16 }}>
         <Title level={3} style={{ margin: 0, color: '#003366' }}>QUẢN LÝ TÀI KHOẢN NGƯỜI DÙNG</Title>
-        <Button type="primary" icon={<UserAddOutlined />} onClick={() => setIsModalOpen(true)}>
-          Thêm tài khoản
-        </Button>
+        <Text type="secondary">
+          Tra cứu, khóa/mở khóa và đặt lại mật khẩu tài khoản trong toàn hệ thống
+        </Text>
       </div>
+
+      <Alert
+        type="info"
+        showIcon
+        icon={<InfoCircleOutlined />}
+        message="Phân chia quản lý tạo tài khoản theo từng bộ phận:"
+        description="Để tránh trùng lặp: Admin tạo tài khoản Bác sĩ tại mục 'Bác sĩ', tạo tài khoản Lễ tân tại mục 'Nhân viên'; tài khoản Bệnh nhân do khách hàng tự đăng ký tại Trang chủ."
+        style={{ marginBottom: 16, borderRadius: 10 }}
+      />
 
       <Card style={{ marginBottom: 16, borderRadius: 12 }}>
         <Space wrap>
@@ -161,7 +165,7 @@ export default function Accounts() {
             <Option value="patient">Bệnh nhân</Option>
           </Select>
           <Button icon={<SearchOutlined />} onClick={fetchUsers}>Tìm kiếm</Button>
-          <Button icon={<ReloadOutlined />} onClick={() => { setSearch(''); setRoleFilter(''); fetchUsers(); }}>Làm mới</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { setSearch(''); setRoleFilter(''); fetchUsers() }}>Làm mới</Button>
         </Space>
       </Card>
 
@@ -174,47 +178,6 @@ export default function Accounts() {
           pagination={{ pageSize: 10 }}
         />
       </Card>
-
-      {/* Modal tạo tài khoản */}
-      <Modal
-        title="Thêm tài khoản mới"
-        open={isModalOpen}
-        onCancel={() => setIsModalOpen(false)}
-        footer={null}
-      >
-        <Form form={form} layout="vertical" onFinish={handleCreate}>
-          <Form.Item name="username" label="Tên đăng nhập" rules={[{ required: true, message: 'Nhập tên đăng nhập!' }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="password" label="Mật khẩu" rules={[{ required: true, min: 6, message: 'Tối thiểu 6 ký tự!' }]}>
-            <Input.Password />
-          </Form.Item>
-          <Form.Item name="role" label="Vai trò" initialValue="receptionist" rules={[{ required: true }]}>
-            <Select>
-              <Option value="admin">Quản trị viên (Admin)</Option>
-              <Option value="receptionist">Lễ tân</Option>
-              <Option value="doctor">Bác sĩ</Option>
-              <Option value="patient">Bệnh nhân</Option>
-            </Select>
-          </Form.Item>
-          <Form.Item name="first_name" label="Họ và tên đệm">
-            <Input />
-          </Form.Item>
-          <Form.Item name="last_name" label="Tên">
-            <Input />
-          </Form.Item>
-          <Form.Item name="phone" label="Số điện thoại">
-            <Input />
-          </Form.Item>
-          <Form.Item name="email" label="Email">
-            <Input />
-          </Form.Item>
-          <div style={{ textAlign: 'right', marginTop: 16 }}>
-            <Button style={{ marginRight: 8 }} onClick={() => setIsModalOpen(false)}>Hủy</Button>
-            <Button type="primary" htmlType="submit">Lưu tài khoản</Button>
-          </div>
-        </Form>
-      </Modal>
 
       {/* Modal đổi mật khẩu */}
       <Modal

@@ -5,7 +5,7 @@ import {
   HomeOutlined, AppstoreOutlined, TeamOutlined,
   CalendarOutlined, HistoryOutlined, HeartOutlined,
   LogoutOutlined, UserOutlined, PlusCircleOutlined,
-  PhoneOutlined, ReadOutlined, InfoCircleOutlined
+  PhoneOutlined, ReadOutlined, InfoCircleOutlined, IdcardOutlined
 } from '@ant-design/icons'
 import { useAuth } from '../context/AuthContext'
 import { logout } from '../api/auth'
@@ -64,9 +64,13 @@ export default function PatientLayout() {
     items: [
       { key: 'role', label: <Text type="secondary">Tài khoản: {user?.role === 'admin' ? 'Quản trị viên' : 'Bệnh nhân'}</Text>, disabled: true },
       { type: 'divider' },
+      { key: 'profile', icon: <IdcardOutlined />, label: 'Thông tin cá nhân' },
       { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true }
     ],
-    onClick: ({ key }) => { if (key === 'logout') handleLogout() }
+    onClick: ({ key }) => {
+      if (key === 'profile') navigate('/patient/profile')
+      else if (key === 'logout') handleLogout()
+    }
   }
 
   return (
@@ -121,7 +125,7 @@ export default function PatientLayout() {
           {user ? (
             <Dropdown menu={userMenu} placement="bottomRight">
               <div style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderRadius: 20, background: '#f0f5ff' }}>
-                <Avatar style={{ background: '#1890ff' }} icon={<UserOutlined />} />
+                <Avatar src={user.avatar} style={{ background: '#1890ff' }} icon={<UserOutlined />} />
                 <Text strong style={{ color: '#003366' }}>{user.first_name} {user.last_name || user.username}</Text>
               </div>
             </Dropdown>

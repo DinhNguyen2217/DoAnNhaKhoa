@@ -113,14 +113,9 @@ class InvoiceCreateSerializer(serializers.ModelSerializer):
         items_data = validated_data.pop('items')
         appointment = validated_data['appointment']
 
-        # Tự động điền deposit nếu đã cọc
-        deposit_deducted = Decimal('0')
-        if appointment.deposit_status == 'verified':
-            deposit_deducted = appointment.deposit_amount
-
         invoice = Invoice.objects.create(
             patient=appointment.patient,
-            deposit_deducted=deposit_deducted,
+            deposit_deducted=Decimal('0'),
             **validated_data,
         )
 

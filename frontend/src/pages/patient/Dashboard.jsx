@@ -487,7 +487,7 @@ export default function PatientDashboard() {
                     Khung Giờ 30 Phút
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    Không chờ đợi, không cần cọc trước
+                    Đặt lịch trực tuyến, không chờ đợi
                   </Text>
                 </div>
               </div>

@@ -96,6 +96,11 @@ export default function PatientAppointments() {
               {dInfo?.specialty && (
                 <div style={{ fontSize: 12, color: '#666' }}>{dInfo.specialty}</div>
               )}
+              {r.notes && r.notes.includes('[Điều phối Lễ tân]') && (
+                <Tag color="blue" style={{ marginTop: 4, fontSize: 11 }}>
+                  Đã chuyển BS trực cùng ca
+                </Tag>
+              )}
             </div>
           </Space>
         )

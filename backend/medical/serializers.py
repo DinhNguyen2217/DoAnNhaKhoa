@@ -193,7 +193,7 @@ class MedicalRecordSerializer(serializers.ModelSerializer):
         inv = self._get_invoice(obj)
         if inv:
             return float(inv.deposit_deducted)
-        return 100000.0
+        return 0.0
 
     def get_final_amount(self, obj):
         inv = self._get_invoice(obj)

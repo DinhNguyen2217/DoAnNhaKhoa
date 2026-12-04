@@ -122,7 +122,7 @@ export default function ReceptionistReception() {
             </Popconfirm>
           )}
 
-          {(r.status === 'confirmed' || r.status === 'pending_deposit') && (
+          {r.status === 'confirmed' && (
             <Popconfirm title="Đánh dấu bệnh nhân vắng mặt (No-show)?" onConfirm={() => handleMarkNoShow(r.id)}>
               <Button danger size="small" icon={<StopOutlined />}>
                 Vắng mặt

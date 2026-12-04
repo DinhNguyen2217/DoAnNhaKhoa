@@ -211,22 +211,50 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         active_appointments = get_active_slot_appointments()
 
         if doctor_id and doctor_id not in ['auto', '', 'null', 'undefined']:
+            doc = Doctor.objects.filter(id=doctor_id, is_available=True).select_related('user').first()
+            if not doc:
+                return Response({
+                    'booked_slots': slots_to_check,
+                    'doctor_unavailable': True,
+                    'unavailable_reason': 'Bác sĩ này hiện tạm ngưng tiếp nhận lịch.'
+                })
+
+            sched = DoctorSchedule.objects.filter(doctor=doc, date=date_str).first()
+            if sched:
+                doc_name = doc.user.get_full_name() or doc.user.username
+                if sched.status == 'cancelled':
+                    return Response({
+                        'booked_slots': slots_to_check,
+                        'doctor_unavailable': True,
+                        'unavailable_reason': f'BS. {doc_name} đã báo nghỉ trong ngày này. Quý khách vui lòng chọn bác sĩ khác hoặc chọn chế độ tự sắp xếp.'
+                    })
+                if session == 'morning' and not sched.has_morning():
+                    return Response({
+                        'booked_slots': slots_to_check,
+                        'doctor_unavailable': True,
+                        'unavailable_reason': f'BS. {doc_name} không có lịch trực Buổi Sáng ngày này (Chỉ trực {sched.get_session_display()}).'
+                    })
+                if session == 'afternoon' and not sched.has_afternoon():
+                    return Response({
+                        'booked_slots': slots_to_check,
+                        'doctor_unavailable': True,
+                        'unavailable_reason': f'BS. {doc_name} không có lịch trực Buổi Chiều ngày này (Chỉ trực {sched.get_session_display()}).'
+                    })
+
             booked = list(active_appointments.filter(
                 appointment_date=date_str,
                 doctor_id=doctor_id,
                 time_slot__in=slots_to_check
             ).values_list('time_slot', flat=True))
-            return Response({'booked_slots': booked})
+            return Response({'booked_slots': booked, 'doctor_unavailable': False, 'unavailable_reason': ''})
         else:
             active_doctors = Doctor.objects.filter(is_available=True)
             eligible_doctors = []
             for doc in active_doctors:
-                sched = DoctorSchedule.objects.filter(
-                    doctor=doc,
-                    date=date_str,
-                    status__in=['registered', 'approved', 'modified']
-                ).first()
+                sched = DoctorSchedule.objects.filter(doctor=doc, date=date_str).first()
                 if sched:
+                    if sched.status == 'cancelled':
+                        continue
                     if session == 'morning' and not sched.has_morning():
                         continue
                     if session == 'afternoon' and not sched.has_afternoon():
@@ -234,7 +262,11 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 eligible_doctors.append(doc)
 
             if not eligible_doctors:
-                return Response({'booked_slots': slots_to_check})
+                return Response({
+                    'booked_slots': slots_to_check,
+                    'doctor_unavailable': True,
+                    'unavailable_reason': 'Không có bác sĩ nào trực trong buổi này. Vui lòng chọn buổi khác hoặc ngày khác.'
+                })
 
             booked = []
             for slot in slots_to_check:
@@ -247,7 +279,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 if booked_doc_count >= len(eligible_doctors):
                     booked.append(slot)
 
-            return Response({'booked_slots': booked})
+            return Response({'booked_slots': booked, 'doctor_unavailable': False, 'unavailable_reason': ''})
 
     @action(detail=True, methods=['post', 'delete'], url_path='patient-delete', permission_classes=[IsAuthenticated])
     def patient_delete(self, request, pk=None):

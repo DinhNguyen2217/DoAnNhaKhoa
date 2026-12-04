@@ -274,12 +274,32 @@ class TimeSlotAvailabilityTests(TestCase):
         self.assertEqual(reassign_res.data['doctor'], self.doctor2.id)
         self.assertFalse(reassign_res.data['needs_doctor_reassignment'])
 
-        # Doctor 2's slot is now locked; Doctor 1's slot is no longer held by this appointment
-        booked_doc2 = self.client.get('/api/appointments/booked-slots/', {
+        # Doctor 2's slot is now locked; Doctor 1 is on leave so his slots show unavailable, and auto-mode sees slot locked
+        res_doc2_slots = self.client.get('/api/appointments/booked-slots/', {
             'date': self.today_str, 'doctor': self.doctor2.id, 'session': 'morning'
-        }).data['booked_slots']
-        booked_doc1 = self.client.get('/api/appointments/booked-slots/', {
+        }).data
+        res_doc1_slots = self.client.get('/api/appointments/booked-slots/', {
             'date': self.today_str, 'doctor': self.doctor.id, 'session': 'morning'
-        }).data['booked_slots']
-        self.assertIn(self.slot, booked_doc2)
-        self.assertNotIn(self.slot, booked_doc1)
+        }).data
+        res_auto_slots = self.client.get('/api/appointments/booked-slots/', {
+            'date': self.today_str, 'doctor': 'auto', 'session': 'morning'
+        }).data
+        self.assertIn(self.slot, res_doc2_slots['booked_slots'])
+        self.assertTrue(res_doc1_slots['doctor_unavailable'])
+        self.assertIn(self.slot, res_auto_slots['booked_slots'])
+
+        # Once Doctor 2 completes medical record & Receptionist confirms payment, slot opens again
+        self.client.force_authenticate(user=self.doctor2_user)
+        self.client.post('/api/medical/records/', {
+            'appointment': app_id,
+            'diagnosis': 'Viem nuou',
+            'treatment_performed': 'Cao voi rang',
+        })
+        inv = Invoice.objects.get(appointment_id=app_id)
+        self.client.force_authenticate(user=self.recep_user)
+        self.client.post(f'/api/invoices/{inv.id}/confirm-payment/', {'payment_method': 'cash'})
+
+        res_doc2_after = self.client.get('/api/appointments/booked-slots/', {
+            'date': self.today_str, 'doctor': self.doctor2.id, 'session': 'morning'
+        }).data
+        self.assertNotIn(self.slot, res_doc2_after['booked_slots'])

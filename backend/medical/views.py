@@ -112,13 +112,12 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
         # 3. Tự động lập hóa đơn (Invoice) chờ lễ tân thu tiền
         if not hasattr(appointment, 'invoice'):
             subtotal = Decimal('0')
-            deposit_deducted = Decimal('100000') if appointment.deposit_status == 'verified' else Decimal('0')
 
             invoice = Invoice.objects.create(
                 appointment=appointment,
                 patient=patient,
                 status='pending',
-                deposit_deducted=deposit_deducted,
+                deposit_deducted=Decimal('0'),
                 created_by=self.request.user
             )
 
@@ -147,7 +146,7 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
                 subtotal += doctor.consultation_fee
 
             invoice.subtotal = subtotal
-            invoice.total_amount = max(Decimal('0'), subtotal - deposit_deducted)
+            invoice.total_amount = max(Decimal('0'), subtotal)
             invoice.save()
 
     def update(self, request, *args, **kwargs):

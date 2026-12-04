@@ -113,7 +113,6 @@ export default function App() {
               <Route path="dashboard" element={<ReceptionistDashboard />} />
               <Route path="appointments" element={<ReceptionistAppointments />} />
               <Route path="attendance" element={<ReceptionistAttendance />} />
-              <Route path="deposit" element={<Navigate to="/receptionist/attendance" replace />} />
               <Route path="reception" element={<ReceptionistReception />} />
               <Route path="invoices" element={<ReceptionistInvoices />} />
             </Route>

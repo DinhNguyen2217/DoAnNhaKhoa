@@ -261,7 +261,7 @@ class DoctorScheduleViewSet(viewsets.ModelViewSet):
                 'name': r.get_full_name() or r.username,
                 'phone': r.phone,
                 'role': 'Lễ tân tiếp đón & Thu ngân viện phí',
-                'task': f'Tiếp nhận bệnh nhân, xác nhận cọc và thu ngân cho {total_patients_today} lượt khám'
+                'task': f'Tiếp nhận bệnh nhân, điều phối lịch khám và thu ngân cho {total_patients_today} lượt khám'
             }
             for r in receptionists
         ]

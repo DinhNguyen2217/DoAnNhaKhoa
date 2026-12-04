@@ -327,24 +327,18 @@ export default function PatientMedicalRecords() {
                   </div>
 
                   <Row gutter={[16, 12]} align="middle">
-                    <Col xs={24} sm={8}>
+                    <Col xs={24} sm={12}>
                       <Text type="secondary" style={{ fontSize: 12 }}>Tổng chi phí dịch vụ / Viện phí:</Text>
                       <div style={{ fontSize: 15, fontWeight: 600, color: '#334155' }}>
                         {formatMoney(rec.subtotal || 0)}
                       </div>
                     </Col>
-                    <Col xs={24} sm={8}>
-                      <Text type="secondary" style={{ fontSize: 12 }}>Tiền đặt cọc trực tuyến đã trừ:</Text>
-                      <div style={{ fontSize: 15, fontWeight: 600, color: '#16a34a' }}>
-                        - {formatMoney(rec.deposit_deducted || 100000)}
-                      </div>
-                    </Col>
-                    <Col xs={24} sm={8}>
+                    <Col xs={24} sm={12}>
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         {isPaid ? 'Số tiền thực tế đã thanh toán:' : 'Số tiền thực tế cần thanh toán:'}
                       </Text>
                       <div style={{ fontSize: 18, fontWeight: 700, color: isPaid ? '#0284c7' : '#e11d48' }}>
-                        {formatMoney(rec.final_amount !== undefined ? rec.final_amount : Math.max(0, (rec.subtotal || 0) - (rec.deposit_deducted || 100000)))}
+                        {formatMoney(rec.final_amount !== undefined ? rec.final_amount : (rec.subtotal || 0))}
                       </div>
                     </Col>
                   </Row>

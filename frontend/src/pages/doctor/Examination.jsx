@@ -277,9 +277,6 @@ export default function DoctorExamination() {
                     {currentApp.reason || 'Khám răng tổng quát'}
                   </span>
                 </p>
-                <p style={{ margin: '4px 0', borderTop: '1px dashed #cbd5e1', paddingTop: 6 }}>
-                  Tiền cọc đã nộp: <Tag color="green">100.000đ (Đã khấu trừ)</Tag>
-                </p>
               </div>
             </Card>
           )}
@@ -315,7 +312,7 @@ export default function DoctorExamination() {
               <Form form={form} layout="vertical" onFinish={handleFinishExam}>
                 <Alert
                   message="Lưu ý quan trọng về tính tiền viện phí:"
-                  description="Sau khi bác sĩ hoàn tất và bấm 'Lưu hồ sơ bệnh án', hệ thống sẽ tự động đồng bộ chẩn đoán, thủ thuật điều trị và đơn thuốc sang quầy Lễ tân. Lễ tân dựa vào hồ sơ này để tính toán chi phí, khấu trừ tiền cọc 100.000đ và thu tiền bệnh nhân."
+                  description="Sau khi bác sĩ hoàn tất và bấm 'Hoàn thành khám & Lưu bệnh án', hệ thống sẽ tự động đồng bộ chẩn đoán, thủ thuật điều trị và đơn thuốc sang quầy Lễ tân. Lễ tân dựa vào hồ sơ này để lập hóa đơn viện phí và thu tiền bệnh nhân tại quầy."
                   type="info"
                   showIcon
                   style={{ marginBottom: 20, borderRadius: 8 }}

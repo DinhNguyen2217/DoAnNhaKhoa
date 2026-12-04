@@ -68,12 +68,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if hasattr(appointment, 'invoice'):
             return Response(InvoiceSerializer(appointment.invoice).data)
 
-        deposit_deducted = Decimal('100000') if appointment.deposit_status == 'verified' else Decimal('0')
         invoice = Invoice.objects.create(
             appointment=appointment,
             patient=appointment.patient,
             status='pending',
-            deposit_deducted=deposit_deducted,
+            deposit_deducted=Decimal('0'),
             created_by=request.user
         )
         subtotal = Decimal('0')
@@ -99,7 +98,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             subtotal += appointment.doctor.consultation_fee
 
         invoice.subtotal = subtotal
-        invoice.total_amount = max(Decimal('0'), subtotal - deposit_deducted)
+        invoice.total_amount = max(Decimal('0'), subtotal)
         invoice.save()
         return Response(InvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
 

@@ -201,13 +201,11 @@ export default function ReceptionistInvoices() {
       key: 'money',
       render: (_, r) => {
         const subtotal = r.subtotal || r.appointment_info?.service_price || r.service_info?.price || 0
-        const deposit = r.deposit_deducted !== undefined ? r.deposit_deducted : (r.deposit_status === 'verified' ? 100000 : 0)
-        const finalAmt = r.final_amount !== undefined ? r.final_amount : Math.max(0, subtotal - deposit)
+        const finalAmt = r.final_amount !== undefined ? r.final_amount : subtotal
 
         return (
           <div>
             <div style={{ fontSize: 12, color: '#666' }}>Tổng phí: {formatMoney(subtotal)}</div>
-            <div style={{ fontSize: 12, color: '#d46b08' }}>Đã trừ cọc: -{formatMoney(deposit)}</div>
             <div style={{ fontSize: 14, fontWeight: 700, color: '#eb2f96' }}>
               Cần thu: {formatMoney(finalAmt)}
             </div>
@@ -274,12 +272,6 @@ export default function ReceptionistInvoices() {
       dataIndex: 'subtotal',
       key: 'subtotal',
       render: (t) => formatMoney(t)
-    },
-    {
-      title: 'Đã trừ cọc trực tuyến',
-      dataIndex: 'deposit_deducted',
-      key: 'deposit',
-      render: (d) => <Text style={{ color: '#d46b08' }}>- {formatMoney(d)}</Text>
     },
     {
       title: 'Số tiền thực thu tại quầy',
@@ -465,13 +457,6 @@ export default function ReceptionistInvoices() {
                 <span>Tổng chi phí dịch vụ:</span>
                 <strong>{formatMoney(selectedItem.subtotal)}</strong>
               </div>
-
-              {Number(selectedItem.deposit_deducted) > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, margin: '4px 0', color: '#d46b08' }}>
-                  <span>Khấu trừ tiền cọc trực tuyến đã nộp:</span>
-                  <strong>- {formatMoney(selectedItem.deposit_deducted)}</strong>
-                </div>
-              )}
 
               <Divider style={{ margin: '10px 0' }} />
 

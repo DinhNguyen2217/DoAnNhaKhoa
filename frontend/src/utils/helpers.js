@@ -17,9 +17,6 @@ export const formatDateTime = (date) => {
 
 export const STATUS_COLORS = {
   pending: 'orange',
-  pending_deposit: 'orange',
-  deposited: 'blue',
-  deposit_paid: 'blue',
   confirmed: 'cyan',
   checked_in: 'green',
   arrived: 'green',
@@ -31,10 +28,7 @@ export const STATUS_COLORS = {
 }
 
 export const STATUS_LABELS = {
-  pending: 'Chờ chuyển cọc',
-  pending_deposit: 'Chờ đặt cọc',
-  deposited: 'Đã chuyển cọc',
-  deposit_paid: 'Đã đặt cọc',
+  pending: 'Chờ xác nhận',
   confirmed: 'Đã xác nhận lịch',
   checked_in: 'Đã đến khám',
   arrived: 'Đã đến khám',

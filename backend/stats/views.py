@@ -370,14 +370,12 @@ class ClinicAnalyticsView(APIView):
         for m in range(1, 13):
             invs = paid_invoices.filter(paid_at__year=year, paid_at__month=m)
             rev = invs.aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
-            dep = invs.aggregate(total=Sum('deposit_deducted'))['total'] or Decimal('0')
             cnt = invs.count()
             monthly_revenue.append({
                 'month': f'T{m}',
                 'month_num': m,
                 'revenue': float(rev),
-                'deposit': float(dep),
-                'total_revenue': float(rev + dep),
+                'total_revenue': float(rev),
                 'invoice_count': cnt,
             })
 
@@ -443,7 +441,7 @@ class ClinicAnalyticsView(APIView):
         # 6. Tổng quan năm và tháng
         year_revenue = paid_invoices.filter(paid_at__year=year).aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
         month_revenue_val = paid_invoices.filter(paid_at__year=year, paid_at__month=month).aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
-        total_deposit_val = Appointment.objects.filter(deposit_status='verified').aggregate(total=Sum('deposit_amount'))['total'] or Decimal('0')
+        completed_appointments_count = Appointment.objects.filter(status='completed').count()
 
         return Response({
             'year': year,
@@ -451,7 +449,7 @@ class ClinicAnalyticsView(APIView):
             'summary': {
                 'year_revenue': float(year_revenue),
                 'month_revenue': float(month_revenue_val),
-                'total_deposit': float(total_deposit_val),
+                'completed_appointments_count': completed_appointments_count,
                 'paid_invoices_count': paid_invoices.count(),
             },
             'monthly_revenue': monthly_revenue,

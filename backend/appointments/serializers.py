@@ -165,13 +165,14 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
             min_count = MAX_PATIENTS_PER_SESSION
 
             for doc in active_doctors:
-                # Kiểm tra lịch trực của bác sĩ
+                # Kiểm tra lịch trực của bác sĩ (loại trừ nếu bác sĩ báo nghỉ hoặc không trực buổi này)
                 sched = DoctorSchedule.objects.filter(
                     doctor=doc,
                     date=appointment_date,
-                    status__in=['registered', 'approved', 'modified']
                 ).first()
                 if sched:
+                    if sched.status == 'cancelled':
+                        continue
                     if session == 'morning' and not sched.has_morning():
                         continue
                     if session == 'afternoon' and not sched.has_afternoon():
@@ -208,8 +209,13 @@ class AppointmentCreateSerializer(serializers.ModelSerializer):
         schedule = DoctorSchedule.objects.filter(
             doctor=doctor,
             date=appointment_date,
-            status__in=['registered', 'approved', 'modified']
         ).first()
+
+        if schedule and schedule.status == 'cancelled':
+            doc_name = doctor.user.get_full_name() or doctor.user.username
+            raise serializers.ValidationError(
+                {'doctor': f'Bác sĩ {doc_name} đã báo nghỉ trong ngày {date_text}. Quý khách vui lòng chọn bác sĩ khác hoặc chọn chế độ tự sắp xếp bác sĩ.'}
+            )
 
         # Nếu bác sĩ chưa đăng ký trước cho ngày này, hệ thống tự động khởi tạo lịch làm việc
         if not schedule:

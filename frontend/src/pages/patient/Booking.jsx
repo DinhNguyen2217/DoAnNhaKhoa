@@ -7,7 +7,7 @@ import {
   UserOutlined, CalendarOutlined, CheckCircleOutlined,
   ArrowLeftOutlined, ArrowRightOutlined,
   MedicineBoxOutlined, ClockCircleOutlined, InfoCircleOutlined,
-  SmileOutlined, PhoneOutlined, ScheduleOutlined
+  SmileOutlined, PhoneOutlined, ScheduleOutlined, ReloadOutlined
 } from '@ant-design/icons'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { getDoctors } from '../../api/doctors'
@@ -46,6 +46,8 @@ export default function PatientBooking() {
   const [session, setSession] = useState('morning')
   const [timeSlot, setTimeSlot] = useState('')
   const [bookedSlots, setBookedSlots] = useState([])
+  const [doctorUnavailable, setDoctorUnavailable] = useState(false)
+  const [unavailableReason, setUnavailableReason] = useState('')
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [note, setNote] = useState('')
 
@@ -80,41 +82,44 @@ export default function PatientBooking() {
     }
   }
 
-  // Khi thay đổi ngày, bác sĩ hoặc ca khám: tải các slot đã bị đặt
-  useEffect(() => {
+  // Khi thay đổi ngày, bác sĩ, ca khám hoặc quay lại bước 2: tải mới các slot đã bị đặt / chuyển
+  const fetchSlots = async () => {
     if (!appointmentDate) {
       setBookedSlots([])
+      setDoctorUnavailable(false)
+      setUnavailableReason('')
       return
     }
+    setLoadingSlots(true)
+    try {
+      const formattedDate = dayjs.isDayjs(appointmentDate)
+        ? appointmentDate.format('YYYY-MM-DD')
+        : dayjs(appointmentDate).format('YYYY-MM-DD')
 
-    const fetchSlots = async () => {
-      setLoadingSlots(true)
-      try {
-        const formattedDate = dayjs.isDayjs(appointmentDate)
-          ? appointmentDate.format('YYYY-MM-DD')
-          : dayjs(appointmentDate).format('YYYY-MM-DD')
+      const res = await getBookedSlots({
+        date: formattedDate,
+        doctor: doctorId,
+        session: session
+      })
+      const booked = res.data?.booked_slots || []
+      setBookedSlots(booked)
+      setDoctorUnavailable(Boolean(res.data?.doctor_unavailable))
+      setUnavailableReason(res.data?.unavailable_reason || '')
 
-        const res = await getBookedSlots({
-          date: formattedDate,
-          doctor: doctorId,
-          session: session
-        })
-        const booked = res.data?.booked_slots || []
-        setBookedSlots(booked)
-
-        // Nếu slot hiện tại nằm trong bookedSlots thì bỏ chọn
-        if (timeSlot && booked.includes(timeSlot)) {
-          setTimeSlot('')
-        }
-      } catch {
-        console.error('Không thể tải danh sách khung giờ đã đặt')
-      } finally {
-        setLoadingSlots(false)
+      // Nếu slot hiện tại nằm trong bookedSlots thì bỏ chọn
+      if (timeSlot && booked.includes(timeSlot)) {
+        setTimeSlot('')
       }
+    } catch {
+      console.error('Không thể tải danh sách khung giờ đã đặt')
+    } finally {
+      setLoadingSlots(false)
     }
+  }
 
+  useEffect(() => {
     fetchSlots()
-  }, [appointmentDate, doctorId, session])
+  }, [appointmentDate, doctorId, session, currentStep])
 
   const handleNextStep = () => {
     if (!serviceId) {
@@ -190,7 +195,7 @@ export default function PatientBooking() {
       <div style={{ textAlign: 'center', marginBottom: 28 }}>
         <Title level={2} style={{ color: '#003366', margin: 0 }}>ĐẶT LỊCH KHÁM NHA KHOA TRỰC TUYẾN</Title>
         <Text type="secondary">
-          Đặt lịch dễ dàng & không cần đặt cọc trước — Khung giờ 30 phút chống chờ đợi — Tự do hủy trong 30 phút
+          Đặt lịch trực tuyến miễn phí — Khung giờ 30 phút chống chờ đợi — Tự do hủy trong 30 phút
         </Text>
       </div>
 
@@ -335,7 +340,7 @@ export default function PatientBooking() {
           <div>
             <Alert
               message="Chính sách tiếp nhận & Đặt hẹn theo khung giờ 30 phút:"
-              description="Để loại bỏ thời gian chờ đợi lâu, phòng khám chia mỗi ca thành các khung giờ 30 phút cụ thể (Sáng: 8h - 12h | Chiều: 13h - 17h). Mỗi khung giờ chỉ tiếp nhận 1 bệnh nhân cho mỗi bác sĩ. Quý khách hoàn toàn không cần đặt cọc trước và có thể tự do hủy lịch trên hệ thống trong vòng 30 phút sau khi đặt."
+              description="Để loại bỏ thời gian chờ đợi lâu, phòng khám chia mỗi ca thành các khung giờ 30 phút cụ thể (Sáng: 8h - 12h | Chiều: 13h - 17h). Mỗi khung giờ chỉ tiếp nhận 1 bệnh nhân cho mỗi bác sĩ và chỉ mở lại sau khi hoàn tất khám & thanh toán hoặc hủy lịch. Quý khách có thể tự do hủy lịch trên hệ thống trong vòng 30 phút sau khi đặt."
               type="info"
               showIcon
               style={{ marginBottom: 20, borderRadius: 8 }}
@@ -393,8 +398,24 @@ export default function PatientBooking() {
                 <label style={{ fontWeight: 600, fontSize: 14 }}>
                   3. Chọn khung giờ khám 30 phút <span style={{ color: '#ff4d4f' }}>* (Mỗi ô 30 phút)</span>
                 </label>
-                {loadingSlots && <Spin size="small" />}
+                <Space size={8}>
+                  {loadingSlots && <Spin size="small" />}
+                  {appointmentDate && (
+                    <Button size="small" icon={<ReloadOutlined />} onClick={fetchSlots} loading={loadingSlots}>
+                      Làm mới giờ trống
+                    </Button>
+                  )}
+                </Space>
               </div>
+
+              {doctorUnavailable && unavailableReason && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message={unavailableReason}
+                  style={{ marginBottom: 12, borderRadius: 8 }}
+                />
+              )}
 
               {!appointmentDate ? (
                 <div style={{ padding: '20px', background: '#f5f5f5', borderRadius: 8, textAlign: 'center', color: '#888' }}>
@@ -476,7 +497,7 @@ export default function PatientBooking() {
                 Thời gian khám: Ngày <strong>{appointmentDate ? dayjs(appointmentDate).format('DD/MM/YYYY') : 'Chưa chọn'}</strong> | Khung giờ: <strong style={{ color: '#0050b3' }}>{timeSlot || 'Chưa chọn'}</strong> ({session === 'morning' ? 'Buổi Sáng' : 'Buổi Chiều'})
               </p>
               <p style={{ margin: '8px 0 0', paddingTop: 8, borderTop: '1px dashed #cbd5e1', color: '#15803d' }}>
-                ✨ <strong>Không thu tiền cọc trước</strong> — Tiếp nhận trực tiếp tại quầy — Được hủy lịch miễn phí trong 30 phút.
+                ✨ <strong>Đặt lịch trực tuyến miễn phí</strong> — Tiếp nhận trực tiếp tại quầy — Được hủy lịch miễn phí trong 30 phút.
               </p>
             </div>
 
@@ -498,7 +519,7 @@ export default function PatientBooking() {
         )}
 
         {/* ========================================================
-            BƯỚC 3: HOÀN TẤT ĐẶT LỊCH (KHÔNG CẦN CỌC)
+            BƯỚC 3: HOÀN TẤT ĐẶT LỊCH
         ======================================================== */}
         {currentStep === 2 && (
           <div style={{ textAlign: 'center', padding: '16px 0' }}>

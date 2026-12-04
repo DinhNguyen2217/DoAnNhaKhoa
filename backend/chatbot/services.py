@@ -76,7 +76,7 @@ THÔNG TIN PHÒNG KHÁM NHA KHOA ĐÀ NẴNG:
   + Ca Chiều gồm 8 khung giờ: 13:00-13:30, 13:30-14:00, 14:00-14:30, 14:30-15:00, 15:00-15:30, 15:30-16:00, 16:00-16:30, 16:30-17:00.
   + Mỗi khung giờ 30 phút chỉ tiếp nhận 1 bệnh nhân cho 1 bác sĩ để không phải chờ đợi.
 - Chính sách đặt lịch & hủy/đổi lịch:
-  + KHÔNG thu tiền đặt cọc trước — đặt lịch miễn phí 100%, thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.
+  + Đặt lịch trực tuyến hoàn toàn miễn phí, thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.
   + Bệnh nhân được TỰ HỦY lịch trực tuyến trong vòng 30 phút kể từ lúc đặt (khung giờ sẽ mở lại ngay cho người khác).
   + Sau 30 phút hoặc nếu bác sĩ ban đầu bận đột xuất, lễ tân hỗ trợ đổi giờ hoặc chuyển sang bác sĩ khác đang trực cùng ca ngày hôm đó qua Hotline/Zalo 0901.234.567.
 
@@ -105,7 +105,7 @@ SYSTEM_PROMPT = """Bạn là Trợ lý AI tư vấn khách hàng chuyên nghiệ
 NHIỆM VỤ CHÍNH CỦA BẠN:
 1. Tư vấn chi tiết về các dịch vụ nha khoa, bảng giá niêm yết, thời gian thực hiện dựa trên DỮ LIỆU THỰC TẾ được cung cấp.
 2. Giới thiệu đội ngũ bác sĩ chuyên khoa, kinh nghiệm, phí khám và lịch trực của bác sĩ hôm nay/sắp tới.
-3. Hướng dẫn quy trình đăng ký/đăng nhập, đặt lịch theo khung giờ 30 phút chống chờ đợi, chính sách KHÔNG cần đặt cọc, tự hủy trong 30 phút và hỗ trợ chuyển bác sĩ khi cần.
+3. Hướng dẫn quy trình đăng ký/đăng nhập, đặt lịch theo khung giờ 30 phút chống chờ đợi, tự hủy trong 30 phút và hỗ trợ chuyển bác sĩ khi cần.
 4. Khi khách hỏi về triệu chứng phổ biến (đau răng, ê buốt, chảy máu nướu, sâu răng, răng khôn, niềng răng, tẩy trắng, bọc sứ, implant):
    - Giải thích kiến thức chăm sóc răng miệng an toàn, dễ hiểu.
    - Gợi ý dịch vụ khám/điều trị tương ứng có trong bảng giá của phòng khám và khuyên khách đặt lịch khám trực tiếp để bác sĩ kiểm tra chính xác.
@@ -212,7 +212,7 @@ def _local_dental_consultant(user_message: str) -> str:
     if any(k in norm for k in ['dat lich', 'khung gio', '30 phut', '30p', 'huy lich', 'doi lich', 'dat coc', 'tien coc', 'chuyen bac si']):
         return (
             "**Quy trình đặt lịch & Chính sách Khung giờ 30 phút tại Phòng khám:**\n\n"
-            "1. **Không cần đặt cọc trước:** Đặt lịch trực tuyến hoàn toàn miễn phí, thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.\n"
+            "1. **Đặt lịch trực tuyến miễn phí:** Chọn dịch vụ, bác sĩ và khung giờ khám dễ dàng; thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.\n"
             "2. **Chia khung giờ 30 phút chống chờ đợi:**\n"
             "   • Ca Sáng (08:00 - 12:00): 8 khung giờ từ `08:00 - 08:30` đến `11:30 - 12:00`.\n"
             "   • Ca Chiều (13:00 - 17:00): 8 khung giờ từ `13:00 - 13:30` đến `16:30 - 17:00`.\n"
@@ -235,7 +235,7 @@ def _local_dental_consultant(user_message: str) -> str:
             header = "Các dịch vụ phù hợp với yêu cầu của bạn:" if unique_matched_services else "**Bảng giá Dịch vụ niêm yết tại Phòng khám Nha khoa Đà Nẵng:**"
             return (
                 f"{header}\n\n" + "\n".join(lines) +
-                "\n\n💡 *Giá dịch vụ được niêm yết minh bạch, không cần đặt cọc khi hẹn lịch. Bạn muốn đặt khung giờ 30 phút cho dịch vụ nào ạ?*"
+                "\n\n💡 *Giá dịch vụ được niêm yết minh bạch và thanh toán sau khi hoàn tất điều trị. Bạn muốn đặt khung giờ 30 phút cho dịch vụ nào ạ?*"
             )
 
     # 6. Hỏi về triệu chứng răng miệng (tư vấn an toàn, không chẩn đoán/kê đơn)

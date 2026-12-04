@@ -4,9 +4,8 @@ from django.db import models
 class Appointment(models.Model):
     """
     Lịch hẹn khám của bệnh nhân.
-    - Bệnh nhân chọn bác sĩ, ngày, ca (sáng/chiều), dịch vụ
-    - Mỗi ca tối đa 7 bệnh nhân / bác sĩ
-    - Cần đặt cọc 100.000đ để xác nhận lịch hẹn
+    - Bệnh nhân chọn bác sĩ (hoặc để hệ thống tự sắp xếp), ngày, ca (sáng/chiều), khung giờ 30 phút, dịch vụ.
+    - Mỗi khung giờ 30 phút chỉ tiếp nhận 1 bệnh nhân cho mỗi bác sĩ.
     """
     SESSION_CHOICES = [
         ('morning', 'Buổi sáng (8:00 - 12:00)'),
@@ -14,14 +13,14 @@ class Appointment(models.Model):
     ]
 
     STATUS_CHOICES = [
-        ('pending', 'Chờ xác nhận cọc'),       # Bệnh nhân vừa đặt, chưa cọc
-        ('deposited', 'Đã đặt cọc'),             # Đã chuyển khoản, chờ lễ tân xác nhận
-        ('confirmed', 'Đã xác nhận'),            # Lễ tân đã xác nhận cọc và lịch hẹn
-        ('checked_in', 'Đã đến khám'),           # Bệnh nhân đã đến, lễ tân tiếp nhận
-        ('in_progress', 'Đang khám'),            # Đang trong quá trình khám với bác sĩ
-        ('completed', 'Hoàn thành'),             # Khám xong, hóa đơn đã được tạo
-        ('cancelled', 'Đã hủy'),                 # Bệnh nhân hoặc phòng khám hủy
-        ('no_show', 'Không đến'),                # Có lịch đã xác nhận nhưng không đến
+        ('pending', 'Chờ xác nhận'),
+        ('deposited', 'Đã xác nhận'),
+        ('confirmed', 'Đã xác nhận'),
+        ('checked_in', 'Đã đến khám'),
+        ('in_progress', 'Đang khám'),
+        ('completed', 'Hoàn thành'),
+        ('cancelled', 'Đã hủy'),
+        ('no_show', 'Không đến'),
     ]
 
     DEPOSIT_STATUS_CHOICES = [

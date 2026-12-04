@@ -140,13 +140,14 @@ export default function Statistics() {
         <Col xs={24} sm={12} lg={6}>
           <Card bordered={false} style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.04)', borderTop: '4px solid #722ed1' }}>
             <Statistic
-              title="Tiền cọc trực tuyến đã thu"
-              value={formatMoney(summary.total_deposit || 0)}
+              title="Tổng lượt khám hoàn tất"
+              value={summary.completed_appointments_count || 0}
               prefix={<CalendarOutlined style={{ color: '#722ed1', marginRight: 8 }} />}
               valueStyle={{ color: '#722ed1', fontWeight: 700 }}
+              suffix="ca"
             />
             <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-              100.000 VNĐ / lượt giữ hẹn
+              Đã hoàn thành điều trị
             </div>
           </Card>
         </Col>
@@ -200,7 +201,6 @@ export default function Statistics() {
                     <div style={{ padding: 4 }}>
                       <div><strong>Tháng {item.month_num}/{selectedYear}</strong></div>
                       <div>Doanh thu: <strong>{formatMoney(item.revenue)}</strong></div>
-                      <div>Tiền cọc: {formatMoney(item.deposit)}</div>
                       <div>Số lượt HĐ: {item.invoice_count} hóa đơn</div>
                     </div>
                   }

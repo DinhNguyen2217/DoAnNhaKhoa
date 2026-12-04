@@ -5,6 +5,7 @@ export const getMySchedules = (params) => api.get('/schedules/my-schedules/', { 
 export const createSchedule = (data) => api.post('/schedules/', data)
 export const updateSchedule = (id, data) => api.patch(`/schedules/${id}/`, data)
 export const deleteSchedule = (id) => api.delete(`/schedules/${id}/`)
+export const reportScheduleLeave = (id, data) => api.post(`/schedules/${id}/report-leave/`, data || {})
 
 // Giám sát ca làm việc theo ngày (Admin biết ai đi làm và làm gì)
 export const getDailyOverview = (params) => api.get('/schedules/daily-overview/', { params })

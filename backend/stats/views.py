@@ -21,20 +21,37 @@ class DashboardStatsView(APIView):
     permission_classes = [IsAdmin]
 
     def get(self, request):
+        from services.models import Service
+
         today = date.today()
         month_start = today.replace(day=1)
 
         # Tổng quan chung
         total_patients = Patient.objects.count()
         total_doctors = Doctor.objects.filter(is_available=True).count()
+        total_services = Service.objects.filter(is_active=True).count()
         total_appointments = Appointment.objects.count()
+        total_revenue = Invoice.objects.filter(status='paid').aggregate(
+            total=Sum('total_amount')
+        )['total'] or Decimal('0')
+        pending_invoices_qs = Invoice.objects.filter(status='pending')
+        pending_invoices_count = pending_invoices_qs.count()
+        pending_invoices_amount = pending_invoices_qs.aggregate(
+            total=Sum('total_amount')
+        )['total'] or Decimal('0')
 
         # Hôm nay
         today_appointments = Appointment.objects.filter(appointment_date=today)
         today_count = today_appointments.count()
-        today_confirmed = today_appointments.filter(status='confirmed').count()
+        today_confirmed = today_appointments.filter(status__in=['confirmed', 'pending', 'deposited']).count()
+        today_checked_in = today_appointments.filter(status='checked_in').count()
+        today_in_progress = today_appointments.filter(status='in_progress').count()
         today_completed = today_appointments.filter(status='completed').count()
+        today_cancelled = today_appointments.filter(status='cancelled').count()
         today_no_show = today_appointments.filter(status='no_show').count()
+        today_revenue = Invoice.objects.filter(
+            status='paid', paid_at__date=today
+        ).aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
 
         # Tháng này
         month_appointments = Appointment.objects.filter(appointment_date__gte=month_start)
@@ -48,25 +65,74 @@ class DashboardStatsView(APIView):
             Appointment.objects.values('status').annotate(count=Count('id')).values_list('status', 'count')
         )
 
+        # Bác sĩ trực hôm nay
+        today_schedules_qs = DoctorSchedule.objects.filter(
+            date=today,
+            status__in=['registered', 'approved', 'modified'],
+        ).select_related('doctor__user')
+        today_doctors = []
+        for s in today_schedules_qs:
+            doc_apps = today_appointments.filter(doctor=s.doctor).exclude(status='cancelled')
+            today_doctors.append({
+                'doctor_id': s.doctor.id,
+                'doctor_name': s.doctor.user.get_full_name() or s.doctor.user.username,
+                'specialty': s.doctor.specialty,
+                'session': s.session,
+                'session_display': s.get_session_display(),
+                'patient_count': doc_apps.count(),
+                'completed_count': doc_apps.filter(status='completed').count(),
+            })
+
+        # Lịch hẹn gần đây nhất
+        recent_qs = Appointment.objects.select_related(
+            'patient__user', 'doctor__user', 'service'
+        ).order_by('-created_at', '-id')[:8]
+        recent_appointments = [
+            {
+                'id': a.id,
+                'patient_name': a.patient.user.get_full_name() or a.patient.user.username,
+                'patient_phone': getattr(a.patient.user, 'phone', ''),
+                'doctor_name': a.doctor.user.get_full_name() or a.doctor.user.username,
+                'doctor_specialty': a.doctor.specialty,
+                'service_name': a.service.name if a.service else 'Khám nha khoa',
+                'appointment_date': a.appointment_date,
+                'session': a.session,
+                'time_slot': a.time_slot,
+                'status': a.status,
+                'status_display': a.get_status_display(),
+            }
+            for a in recent_qs
+        ]
+
         return Response({
             'overview': {
                 'total_patients': total_patients,
                 'total_doctors': total_doctors,
+                'total_services': total_services,
                 'total_appointments': total_appointments,
+                'total_revenue': float(total_revenue),
+                'pending_invoices_count': pending_invoices_count,
+                'pending_invoices_amount': float(pending_invoices_amount),
             },
             'today': {
                 'date': today,
                 'total': today_count,
                 'confirmed': today_confirmed,
+                'checked_in': today_checked_in,
+                'in_progress': today_in_progress,
                 'completed': today_completed,
+                'cancelled': today_cancelled,
                 'no_show': today_no_show,
+                'revenue': float(today_revenue),
             },
             'this_month': {
                 'appointments': month_appointments.count(),
-                'revenue': month_revenue,
+                'revenue': float(month_revenue),
                 'new_patients': month_new_patients,
             },
             'appointment_by_status': appointment_by_status,
+            'today_doctors': today_doctors,
+            'recent_appointments': recent_appointments,
         })
 
 

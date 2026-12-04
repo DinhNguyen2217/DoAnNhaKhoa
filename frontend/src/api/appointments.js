@@ -12,3 +12,5 @@ export const getMyAppointments = (params) => api.get('/appointments/my-appointme
 export const notifyDeposit = (id, data) => api.post(`/appointments/${id}/notify-deposit/`, data || {})
 export const getBookedSlots = (params) => api.get('/appointments/booked-slots/', { params })
 export const deleteAppointmentHistory = (id) => api.post(`/appointments/${id}/patient-delete/`)
+export const getAvailableDoctorsForReassign = (id) => api.get(`/appointments/${id}/available-doctors/`)
+export const reassignAppointmentDoctor = (id, data) => api.post(`/appointments/${id}/reassign-doctor/`, data)

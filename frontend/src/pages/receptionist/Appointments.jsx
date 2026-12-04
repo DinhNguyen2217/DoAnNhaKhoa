@@ -6,9 +6,11 @@ import {
 import {
   CalendarOutlined, SearchOutlined, CloseCircleOutlined, ReloadOutlined,
   ClockCircleOutlined, UserOutlined, TeamOutlined, SunOutlined,
-  CloudOutlined, CheckCircleOutlined, AppstoreOutlined
+  CloudOutlined, CheckCircleOutlined, AppstoreOutlined, SwapOutlined,
+  WarningOutlined
 } from '@ant-design/icons'
 import { getAppointments, cancelAppointment } from '../../api/appointments'
+import ReassignDoctorModal from '../../components/ReassignDoctorModal'
 import { formatDate, STATUS_COLORS, STATUS_LABELS } from '../../utils/helpers'
 import dayjs from 'dayjs'
 import toast from 'react-hot-toast'
@@ -24,6 +26,7 @@ export default function ReceptionistAppointments() {
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [reassignTarget, setReassignTarget] = useState(null)
 
   useEffect(() => {
     fetchAppointments()
@@ -152,6 +155,13 @@ export default function ReceptionistAppointments() {
             {dInfo?.specialty && (
               <div style={{ fontSize: 11, color: '#6b7280' }}>{dInfo.specialty}</div>
             )}
+            {r.needs_doctor_reassignment && (
+              <Tooltip title={r.leave_warning_note || 'Bác sĩ nghỉ/đổi ca đột xuất'}>
+                <Tag color="red" icon={<WarningOutlined />} style={{ marginTop: 4, fontSize: 11 }}>
+                  BS nghỉ/đổi ca — Cần chuyển BS
+                </Tag>
+              </Tooltip>
+            )}
           </div>
         )
       }
@@ -180,20 +190,31 @@ export default function ReceptionistAppointments() {
     {
       title: 'Thao tác',
       key: 'action',
-      width: 110,
+      width: 190,
       render: (_, r) => (
-        r.status !== 'cancelled' && r.status !== 'completed' && (
-          <Popconfirm
-            title="Hủy lịch hẹn theo yêu cầu?"
-            description="Lịch hẹn sẽ bị hủy và khung giờ này sẽ được mở lại cho bệnh nhân khác."
-            onConfirm={() => handleCancel(r.id)}
-            okText="Đồng ý hủy"
-            cancelText="Không"
-          >
-            <Button size="small" danger icon={<CloseCircleOutlined />}>
-              Hủy lịch
+        !['cancelled', 'completed', 'no_show'].includes(r.status) && (
+          <Space size={6} wrap>
+            <Button
+              size="small"
+              type={r.needs_doctor_reassignment ? 'primary' : 'default'}
+              danger={r.needs_doctor_reassignment}
+              icon={<SwapOutlined />}
+              onClick={() => setReassignTarget(r)}
+            >
+              Đổi BS
             </Button>
-          </Popconfirm>
+            <Popconfirm
+              title="Hủy lịch hẹn theo yêu cầu?"
+              description="Lịch hẹn sẽ bị hủy và khung giờ này sẽ được mở lại cho bệnh nhân khác."
+              onConfirm={() => handleCancel(r.id)}
+              okText="Đồng ý hủy"
+              cancelText="Không"
+            >
+              <Button size="small" danger icon={<CloseCircleOutlined />}>
+                Hủy lịch
+              </Button>
+            </Popconfirm>
+          </Space>
         )
       )
     }
@@ -378,6 +399,13 @@ export default function ReceptionistAppointments() {
           }}
         />
       </Card>
+
+      <ReassignDoctorModal
+        open={Boolean(reassignTarget)}
+        appointment={reassignTarget}
+        onClose={() => setReassignTarget(null)}
+        onSuccess={fetchAppointments}
+      />
     </div>
   )
 }

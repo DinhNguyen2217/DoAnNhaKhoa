@@ -34,6 +34,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
     invoice_id = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
     minutes_since_created = serializers.SerializerMethodField()
+    needs_doctor_reassignment = serializers.SerializerMethodField()
+    leave_warning_note = serializers.SerializerMethodField()
 
     class Meta:
         model = Appointment
@@ -48,6 +50,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'has_medical_record', 'medical_record_id',
             'has_invoice', 'invoice_id',
             'can_cancel', 'minutes_since_created',
+            'needs_doctor_reassignment', 'leave_warning_note',
             'created_at', 'updated_at', 'checked_in_at', 'completed_at',
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'deposit_amount']
@@ -78,6 +81,34 @@ class AppointmentSerializer(serializers.ModelSerializer):
 
     def get_invoice_id(self, obj):
         return obj.invoice.id if hasattr(obj, 'invoice') else None
+
+    def _get_leave_warning(self, obj):
+        if obj.status in ['cancelled', 'completed', 'no_show']:
+            return False, ''
+        if not obj.doctor or not obj.doctor.is_available:
+            return True, 'Bác sĩ hiện tạm ngưng nhận lịch'
+        from schedules.models import DoctorSchedule
+        sched = DoctorSchedule.objects.filter(
+            doctor=obj.doctor,
+            date=obj.appointment_date
+        ).first()
+        if not sched:
+            return False, ''
+        if sched.status == 'cancelled':
+            return True, sched.note or 'Bác sĩ đã báo nghỉ đột xuất'
+        if obj.session == 'morning' and not sched.has_morning():
+            return True, f'Bác sĩ chỉ trực {sched.get_session_display()}'
+        if obj.session == 'afternoon' and not sched.has_afternoon():
+            return True, f'Bác sĩ chỉ trực {sched.get_session_display()}'
+        return False, ''
+
+    def get_needs_doctor_reassignment(self, obj):
+        needs, _ = self._get_leave_warning(obj)
+        return needs
+
+    def get_leave_warning_note(self, obj):
+        _, note = self._get_leave_warning(obj)
+        return note
 
 
 class AppointmentCreateSerializer(serializers.ModelSerializer):
@@ -238,3 +269,9 @@ class CheckInSerializer(serializers.Serializer):
 class AppointmentCancelSerializer(serializers.Serializer):
     """Hủy lịch hẹn"""
     cancellation_reason = serializers.CharField(required=False, allow_blank=True)
+
+
+class ReassignDoctorSerializer(serializers.Serializer):
+    """Lễ tân chuyển bệnh nhân sang bác sĩ khác đang trực cùng ca"""
+    doctor_id = serializers.IntegerField(required=True)
+    reason = serializers.CharField(required=False, allow_blank=True)

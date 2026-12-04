@@ -41,8 +41,8 @@ class DoctorScheduleViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         if self.action == 'create':
             return [IsAuthenticated()]
-        if self.action in ['update', 'partial_update', 'destroy']:
-            # Bác sĩ sửa lịch của mình, Admin sửa tất cả
+        if self.action in ['update', 'partial_update', 'destroy', 'report_leave']:
+            # Bác sĩ sửa/báo nghỉ lịch của mình, Admin sửa tất cả
             return [IsAuthenticated()]
         return [IsAdmin()]
 
@@ -124,6 +124,26 @@ class DoctorScheduleViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Bạn không có quyền xóa lịch này.'}, status=status.HTTP_403_FORBIDDEN)
         instance.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['post'], url_path='report-leave')
+    def report_leave(self, request, pk=None):
+        """
+        Bác sĩ hoặc Admin báo nghỉ đột xuất cho ca làm việc đã đăng ký.
+        Chuyển trạng thái ca trực sang 'cancelled' để Lễ tân nhận cảnh báo và
+        điều phối chuyển bệnh nhân sang bác sĩ khác đang trực cùng ca.
+        """
+        instance = self.get_object()
+        user = request.user
+        if user.role == 'doctor' and instance.doctor != user.doctor_profile:
+            return Response({'detail': 'Bạn không có quyền thao tác trên ca trực này.'}, status=status.HTTP_403_FORBIDDEN)
+        if user.role not in ['doctor', 'admin']:
+            return Response({'detail': 'Không có quyền thực hiện.'}, status=status.HTTP_403_FORBIDDEN)
+
+        reason = request.data.get('note', '').strip() or 'Bác sĩ báo nghỉ đột xuất'
+        instance.status = 'cancelled'
+        instance.note = reason
+        instance.save()
+        return Response(DoctorScheduleSerializer(instance).data)
 
     @action(detail=False, methods=['get'], url_path='my-schedules')
     def my_schedules(self, request):

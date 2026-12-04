@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Table, Card, Button, Tag, Space, Typography, Popconfirm, DatePicker } from 'antd'
-import { CheckCircleOutlined, StopOutlined, ReloadOutlined } from '@ant-design/icons'
+import { CheckCircleOutlined, StopOutlined, ReloadOutlined, SwapOutlined, WarningOutlined } from '@ant-design/icons'
 import { getAppointments, markArrived, markNoShow } from '../../api/appointments'
+import ReassignDoctorModal from '../../components/ReassignDoctorModal'
 import { formatDate, STATUS_COLORS, STATUS_LABELS } from '../../utils/helpers'
 import dayjs from 'dayjs'
 import toast from 'react-hot-toast'
@@ -12,6 +13,7 @@ export default function ReceptionistReception() {
   const [appointments, setAppointments] = useState([])
   const [loading, setLoading] = useState(false)
   const [selectedDate, setSelectedDate] = useState(dayjs())
+  const [reassignTarget, setReassignTarget] = useState(null)
 
   useEffect(() => {
     fetchAppointments()
@@ -77,7 +79,17 @@ export default function ReceptionistReception() {
       key: 'doctor',
       render: (_, r) => {
         const dInfo = r.doctor_info || r.doctor
-        return `BS. ${dInfo?.user?.first_name || ''} ${dInfo?.user?.last_name || ''}`.trim() || 'Bác sĩ'
+        const docName = `${dInfo?.user?.first_name || ''} ${dInfo?.user?.last_name || ''}`.trim() || 'Bác sĩ'
+        return (
+          <div>
+            <div>BS. {docName}</div>
+            {r.needs_doctor_reassignment && (
+              <Tag color="red" icon={<WarningOutlined />} style={{ marginTop: 4, fontSize: 11 }}>
+                BS nghỉ — Cần chuyển BS
+              </Tag>
+            )}
+          </div>
+        )
       }
     },
     {
@@ -118,7 +130,19 @@ export default function ReceptionistReception() {
             </Popconfirm>
           )}
 
-          {r.status === 'arrived' && <Tag color="green">Đang trong phòng khám</Tag>}
+          {!['cancelled', 'completed', 'no_show'].includes(r.status) && (
+            <Button
+              size="small"
+              type={r.needs_doctor_reassignment ? 'primary' : 'default'}
+              danger={r.needs_doctor_reassignment}
+              icon={<SwapOutlined />}
+              onClick={() => setReassignTarget(r)}
+            >
+              Đổi BS
+            </Button>
+          )}
+
+          {r.status === 'checked_in' && <Tag color="green">Đang trong phòng khám</Tag>}
           {r.status === 'completed' && <Tag color="blue">Đã khám xong</Tag>}
         </Space>
       )
@@ -153,6 +177,13 @@ export default function ReceptionistReception() {
           pagination={{ pageSize: 10 }}
         />
       </Card>
+
+      <ReassignDoctorModal
+        open={Boolean(reassignTarget)}
+        appointment={reassignTarget}
+        onClose={() => setReassignTarget(null)}
+        onSuccess={fetchAppointments}
+      />
     </div>
   )
 }

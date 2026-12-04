@@ -14,6 +14,7 @@ from .serializers import (
     DepositConfirmSerializer,
     CheckInSerializer,
     AppointmentCancelSerializer,
+    ReassignDoctorSerializer,
 )
 
 
@@ -52,7 +53,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated()]
         if self.action in ['update', 'partial_update']:
             return [IsAdminOrReceptionist()]
-        if self.action in ['confirm_deposit', 'check_in']:
+        if self.action in ['confirm_deposit', 'check_in', 'available_doctors', 'reassign_doctor']:
             return [IsAdminOrReceptionist()]
         if self.action in ['cancel_appointment', 'patient_delete']:
             return [IsAuthenticated()]
@@ -277,6 +278,151 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         if appointment.deposit_status == 'verified':
             appointment.deposit_status = 'forfeited'
         appointment.save()
+        return Response(AppointmentSerializer(appointment).data)
+
+    @action(detail=True, methods=['get'], url_path='available-doctors', permission_classes=[IsAdminOrReceptionist])
+    def available_doctors(self, request, pk=None):
+        """
+        Lấy danh sách các bác sĩ khác đang trực ca ngày hôm đó để Lễ tân điều phối chuyển bệnh nhân
+        khi bác sĩ ban đầu nghỉ đột xuất hoặc không thể khám buổi đó.
+        """
+        from doctors.models import Doctor
+        from schedules.models import DoctorSchedule
+        from .serializers import MAX_PATIENTS_PER_SESSION
+
+        appointment = self.get_object()
+        active_apps = get_active_slot_appointments()
+
+        other_doctors = Doctor.objects.filter(is_available=True).exclude(
+            id=appointment.doctor_id
+        ).select_related('user').order_by('user__first_name')
+
+        candidates = []
+        for doc in other_doctors:
+            sched = DoctorSchedule.objects.filter(
+                doctor=doc,
+                date=appointment.appointment_date,
+                status__in=['registered', 'approved', 'modified']
+            ).first()
+            if not sched:
+                continue
+            if appointment.session == 'morning' and not sched.has_morning():
+                continue
+            if appointment.session == 'afternoon' and not sched.has_afternoon():
+                continue
+
+            is_slot_free = True
+            if appointment.time_slot:
+                is_slot_free = not active_apps.filter(
+                    doctor=doc,
+                    appointment_date=appointment.appointment_date,
+                    time_slot=appointment.time_slot,
+                ).exists()
+
+            session_patient_count = active_apps.filter(
+                doctor=doc,
+                appointment_date=appointment.appointment_date,
+                session=appointment.session,
+            ).count()
+
+            candidates.append({
+                'doctor_id': doc.id,
+                'doctor_name': doc.user.get_full_name() or doc.user.username,
+                'specialty': doc.specialty,
+                'experience_years': doc.experience_years,
+                'schedule_session_display': sched.get_session_display(),
+                'session_patient_count': session_patient_count,
+                'max_patients_per_session': MAX_PATIENTS_PER_SESSION,
+                'is_slot_free': is_slot_free,
+                'can_assign': is_slot_free and session_patient_count < MAX_PATIENTS_PER_SESSION,
+            })
+
+        candidates.sort(key=lambda x: (not x['can_assign'], x['session_patient_count']))
+
+        return Response({
+            'appointment_id': appointment.id,
+            'appointment_date': appointment.appointment_date,
+            'session': appointment.session,
+            'session_display': appointment.get_session_display(),
+            'time_slot': appointment.time_slot,
+            'current_doctor_name': appointment.doctor.user.get_full_name() or appointment.doctor.user.username,
+            'doctors': candidates,
+        })
+
+    @action(detail=True, methods=['post'], url_path='reassign-doctor', permission_classes=[IsAdminOrReceptionist])
+    def reassign_doctor(self, request, pk=None):
+        """
+        Lễ tân chuyển bệnh nhân sang bác sĩ khác đang trực ca ngày hôm đó
+        (khi bác sĩ cũ nghỉ đột xuất và bệnh nhân đồng ý đổi bác sĩ).
+        """
+        from doctors.models import Doctor
+        from schedules.models import DoctorSchedule
+        from .serializers import MAX_PATIENTS_PER_SESSION
+
+        appointment = self.get_object()
+        if appointment.status in ['completed', 'cancelled', 'no_show']:
+            return Response(
+                {'detail': f'Không thể chuyển bác sĩ cho lịch hẹn ở trạng thái {appointment.get_status_display()}.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        serializer = ReassignDoctorSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        new_doctor_id = serializer.validated_data['doctor_id']
+        reason = serializer.validated_data.get('reason', '').strip() or 'Bác sĩ ban đầu bận đột xuất, bệnh nhân đồng ý đổi sang bác sĩ đang trực cùng ca'
+
+        if new_doctor_id == appointment.doctor_id:
+            return Response({'detail': 'Bệnh nhân hiện đã thuộc bác sĩ này.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        new_doctor = Doctor.objects.filter(id=new_doctor_id, is_available=True).select_related('user').first()
+        if not new_doctor:
+            return Response({'detail': 'Bác sĩ được chọn không tồn tại hoặc tạm ngưng hoạt động.'}, status=status.HTTP_404_NOT_FOUND)
+
+        sched = DoctorSchedule.objects.filter(
+            doctor=new_doctor,
+            date=appointment.appointment_date,
+            status__in=['registered', 'approved', 'modified']
+        ).first()
+        if not sched or (
+            (appointment.session == 'morning' and not sched.has_morning()) or
+            (appointment.session == 'afternoon' and not sched.has_afternoon())
+        ):
+            return Response(
+                {'detail': f'BS. {new_doctor.user.get_full_name() or new_doctor.user.username} không có lịch trực vào {appointment.get_session_display()} ngày {appointment.appointment_date.strftime("%d/%m/%Y")}.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        active_apps = get_active_slot_appointments().exclude(id=appointment.id)
+        if appointment.time_slot and active_apps.filter(
+            doctor=new_doctor,
+            appointment_date=appointment.appointment_date,
+            time_slot=appointment.time_slot,
+        ).exists():
+            return Response(
+                {'detail': f'Khung giờ {appointment.time_slot} của BS. {new_doctor.user.get_full_name() or new_doctor.user.username} đã có bệnh nhân khác đặt.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        session_count = active_apps.filter(
+            doctor=new_doctor,
+            appointment_date=appointment.appointment_date,
+            session=appointment.session,
+        ).count()
+        if session_count >= MAX_PATIENTS_PER_SESSION:
+            return Response(
+                {'detail': f'BS. {new_doctor.user.get_full_name() or new_doctor.user.username} đã đủ {MAX_PATIENTS_PER_SESSION} bệnh nhân trong ca này.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        old_doc_name = appointment.doctor.user.get_full_name() or appointment.doctor.user.username
+        new_doc_name = new_doctor.user.get_full_name() or new_doctor.user.username
+
+        appointment.doctor = new_doctor
+        appointment.schedule = sched
+        transfer_note = f"[Điều phối Lễ tân] Chuyển từ BS. {old_doc_name} sang BS. {new_doc_name} ({reason})"
+        appointment.notes = f"{appointment.notes}\n{transfer_note}".strip() if appointment.notes else transfer_note
+        appointment.save()
+
         return Response(AppointmentSerializer(appointment).data)
 
     @action(detail=False, methods=['get'], url_path='my-appointments')

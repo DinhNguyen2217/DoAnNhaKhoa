@@ -13,10 +13,11 @@ export default function ChatbotWidget() {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [sessionKey, setSessionKey] = useState(() => localStorage.getItem('chat_session_key') || '')
   const [messages, setMessages] = useState([
     {
       sender: 'bot',
-      text: 'Xin chào! Tôi là Trợ lý AI của Phòng khám Nha khoa. Tôi có thể giúp bạn tra cứu thông tin dịch vụ, bảng giá, bác sĩ trực hoặc hướng dẫn quy trình đặt lịch khám theo khung giờ 30 phút.',
+      text: 'Xin chào! Tôi là Trợ lý AI của Phòng khám Nha khoa Đà Nẵng. Tôi có thể giúp bạn tra cứu bảng giá dịch vụ, bác sĩ trực hôm nay, tư vấn chăm sóc răng miệng hoặc hướng dẫn đặt lịch khung giờ 30 phút.',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ])
@@ -41,7 +42,11 @@ export default function ChatbotWidget() {
     setLoading(true)
 
     try {
-      const res = await sendChatMessage({ message: userText })
+      const res = await sendChatMessage({ message: userText, session_key: sessionKey || undefined })
+      if (res.data?.session_key && res.data.session_key !== sessionKey) {
+        setSessionKey(res.data.session_key)
+        localStorage.setItem('chat_session_key', res.data.session_key)
+      }
       const botReply = res.data?.response || res.data?.message || 'Tôi đã nhận được thông tin từ bạn.'
       setMessages([...newMsgList, {
         sender: 'bot',
@@ -128,11 +133,15 @@ export default function ChatbotWidget() {
                 type="text"
                 size="small"
                 icon={<ClearOutlined style={{ color: '#fff' }} />}
-                onClick={() => setMessages([{
-                  sender: 'bot',
-                  text: 'Hộp thoại đã được làm mới. Tôi có thể hỗ trợ gì cho bạn?',
-                  time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                }])}
+                onClick={() => {
+                  localStorage.removeItem('chat_session_key')
+                  setSessionKey('')
+                  setMessages([{
+                    sender: 'bot',
+                    text: 'Hộp thoại đã được làm mới. Tôi có thể hỗ trợ gì cho bạn?',
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  }])
+                }}
                 title="Làm mới đoạn chat"
               />
               <Button
@@ -212,6 +221,7 @@ export default function ChatbotWidget() {
             <Button size="small" shape="round" onClick={() => handleQuickQuestion('Bảng giá dịch vụ nha khoa?')}>Bảng giá</Button>
             <Button size="small" shape="round" onClick={() => handleQuickQuestion('Bác sĩ nào trực hôm nay?')}>Bác sĩ trực</Button>
             <Button size="small" shape="round" onClick={() => handleQuickQuestion('Quy định đặt lịch và hủy lịch 30 phút?')}>Khung giờ 30p</Button>
+            <Button size="small" shape="round" onClick={() => handleQuickQuestion('Địa chỉ và giờ mở cửa phòng khám?')}>Giờ mở cửa</Button>
           </div>
 
           {/* Input Box */}

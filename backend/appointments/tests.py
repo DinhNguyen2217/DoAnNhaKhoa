@@ -213,15 +213,26 @@ class TimeSlotAvailabilityTests(TestCase):
         self.assertEqual(res_dash.data['today']['total'], 1)
         self.assertEqual(len(res_dash.data['recent_appointments']), 1)
 
-        # Chatbot answers pricing, doctor schedule, and booking rules without error
+        # Ensure doctor schedule today exists so chatbot reports live free/booked slots
+        DoctorSchedule.objects.get_or_create(
+            doctor=self.doctor, date=date.today(),
+            defaults={'session': 'full', 'status': 'approved'}
+        )
+
+        # Chatbot answers pricing, live doctor schedule/slot availability, and refuses out-of-domain questions
         self.client.force_authenticate(user=None)
-        res_chat1 = self.client.post('/api/chatbot/', {'message': 'Bảng giá dịch vụ nha khoa?'})
+        res_chat1 = self.client.post('/api/chatbot/chat/', {'message': 'Bảng giá dịch vụ phòng khám?'})
         self.assertEqual(res_chat1.status_code, status.HTTP_200_OK)
         self.assertIn('200,000đ', res_chat1.data['message'])
 
-        res_chat2 = self.client.post('/api/chatbot/', {'message': 'Hôm nay có bác sĩ nào trực?'})
+        res_chat2 = self.client.post('/api/chatbot/', {'message': 'Hôm nay có bác sĩ nào trực, đã kín lịch chưa?'})
         self.assertEqual(res_chat2.status_code, status.HTTP_200_OK)
         self.assertIn('Minh Nguyen', res_chat2.data['message'])
+        self.assertIn('15/16', res_chat2.data['message'])
+
+        res_chat3 = self.client.post('/api/chatbot/chat/', {'message': 'Thời tiết hôm nay thế nào?'})
+        self.assertEqual(res_chat3.status_code, status.HTTP_200_OK)
+        self.assertIn('quy định của phòng khám', res_chat3.data['message'])
 
     def test_doctor_leave_and_receptionist_reassign_doctor(self):
         # Doctor 1 & Doctor 2 register morning shift today

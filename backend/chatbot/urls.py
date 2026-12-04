@@ -3,5 +3,6 @@ from .views import ChatView, ChatHistoryView
 
 urlpatterns = [
     path('', ChatView.as_view(), name='chat'),
+    path('chat/', ChatView.as_view(), name='chat-endpoint'),
     path('history/<str:session_key>/', ChatHistoryView.as_view(), name='chat-history'),
 ]

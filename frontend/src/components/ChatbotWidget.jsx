@@ -218,8 +218,8 @@ export default function ChatbotWidget() {
 
           {/* Quick suggestions */}
           <div style={{ padding: '6px 12px', background: '#f0f2f5', display: 'flex', gap: 6, overflowX: 'auto', borderTop: '1px solid #e8e8e8' }}>
-            <Button size="small" shape="round" onClick={() => handleQuickQuestion('Bảng giá dịch vụ nha khoa?')}>Bảng giá</Button>
-            <Button size="small" shape="round" onClick={() => handleQuickQuestion('Bác sĩ nào trực hôm nay?')}>Bác sĩ trực</Button>
+            <Button size="small" shape="round" onClick={() => handleQuickQuestion('Hôm nay có bác sĩ nào làm, đã kín lịch chưa?')}>Bác sĩ & lịch trống</Button>
+            <Button size="small" shape="round" onClick={() => handleQuickQuestion('Bảng giá và các dịch vụ phòng khám?')}>Bảng giá</Button>
             <Button size="small" shape="round" onClick={() => handleQuickQuestion('Quy định đặt lịch và hủy lịch 30 phút?')}>Khung giờ 30p</Button>
             <Button size="small" shape="round" onClick={() => handleQuickQuestion('Địa chỉ và giờ mở cửa phòng khám?')}>Giờ mở cửa</Button>
           </div>

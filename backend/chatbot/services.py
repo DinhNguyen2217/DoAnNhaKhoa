@@ -1,16 +1,19 @@
 """
 Dịch vụ Trợ lý AI tư vấn khách hàng cho Phòng khám Nha khoa Đà Nẵng.
-- Kết hợp Google Gemini 2.0 với dữ liệu thời gian thực từ CSDL (dịch vụ, bác sĩ, lịch trực).
-- Tích hợp bộ tư vấn thông minh từ CSDL (Smart Local Consultant) làm phương án dự phòng
-  khi chưa cấu hình GEMINI_API_KEY hoặc khi kết nối API ngoài bị gián đoạn.
-- Tuân thủ đạo đức y khoa: chỉ tư vấn thông tin, hướng dẫn chăm sóc cơ bản & đặt lịch,
-  tuyệt đối không chẩn đoán thay bác sĩ hoặc kê đơn thuốc.
+- Chỉ trả lời các câu hỏi trong phạm vi quy định của phòng khám:
+  + Bác sĩ đang làm việc hôm nay / ngày mai & tình trạng kín lịch / khung giờ 30p còn trống
+  + Bảng giá & danh mục dịch vụ nha khoa từ CSDL
+  + Quy trình đặt lịch khung giờ 30 phút, tự hủy trong 30 phút, đổi bác sĩ cùng ca
+  + Địa chỉ, giờ mở cửa, thanh toán, tư vấn chăm sóc răng miệng cơ bản (không chẩn đoán/kê đơn)
+- Từ chối lịch sự các câu hỏi ngoài phạm vi phòng khám.
 """
 import re
 import unicodedata
 from datetime import date, timedelta
 
 from django.conf import settings
+from appointments.serializers import MORNING_SLOTS, AFTERNOON_SLOTS
+from appointments.utils import get_active_slot_appointments
 from doctors.models import Doctor
 from schedules.models import DoctorSchedule
 from services.models import Service
@@ -23,47 +26,94 @@ def _strip_accents(text: str) -> str:
     return ''.join(c for c in nfkd if not unicodedata.combining(c))
 
 
+def _has_phrase(norm_text: str, phrases: list[str]) -> bool:
+    for p in phrases:
+        if re.search(rf'(?<!\w){re.escape(p)}(?!\w)', norm_text):
+            return True
+    return False
+
+
+def _get_doctor_live_schedule_summary(target_date: date) -> list[dict]:
+    """Lấy danh sách bác sĩ trực theo ngày và số khung giờ 30 phút đã đặt / còn trống."""
+    schedules = list(
+        DoctorSchedule.objects.filter(
+            date=target_date,
+            status__in=['registered', 'approved', 'modified'],
+        ).select_related('doctor__user').order_by('doctor__user__first_name')
+    )
+    active_apps = get_active_slot_appointments().filter(appointment_date=target_date)
+
+    results = []
+    for sched in schedules:
+        doc = sched.doctor
+        if not doc.is_available:
+            continue
+        doc_name = doc.user.get_full_name() or doc.user.username
+        doc_apps = active_apps.filter(doctor=doc)
+
+        morning_booked_slots = list(
+            doc_apps.filter(session='morning', time_slot__in=MORNING_SLOTS).values_list('time_slot', flat=True)
+        )
+        afternoon_booked_slots = list(
+            doc_apps.filter(session='afternoon', time_slot__in=AFTERNOON_SLOTS).values_list('time_slot', flat=True)
+        )
+
+        morning_free = [s for s in MORNING_SLOTS if s not in morning_booked_slots] if sched.has_morning() else []
+        afternoon_free = [s for s in AFTERNOON_SLOTS if s not in afternoon_booked_slots] if sched.has_afternoon() else []
+
+        total_capacity = (len(MORNING_SLOTS) if sched.has_morning() else 0) + (len(AFTERNOON_SLOTS) if sched.has_afternoon() else 0)
+        total_free = len(morning_free) + len(afternoon_free)
+
+        results.append({
+            'doctor_name': doc_name,
+            'specialty': doc.specialty,
+            'experience_years': doc.experience_years,
+            'consultation_fee': doc.consultation_fee,
+            'session': sched.session,
+            'session_display': sched.get_session_display(),
+            'has_morning': sched.has_morning(),
+            'has_afternoon': sched.has_afternoon(),
+            'morning_free': morning_free,
+            'afternoon_free': afternoon_free,
+            'morning_booked_count': len(morning_booked_slots),
+            'afternoon_booked_count': len(afternoon_booked_slots),
+            'total_free': total_free,
+            'total_capacity': total_capacity,
+            'is_full': total_free == 0,
+        })
+    return results
+
+
 def get_clinic_context() -> str:
     doctors = Doctor.objects.filter(is_available=True).select_related('user')
-    doctor_lines = []
-    for d in doctors:
-        name = d.user.get_full_name() or d.user.username
-        desc = f" | Mô tả: {d.description}" if getattr(d, 'description', '') else ""
-        doctor_lines.append(
-            f"- BS. {name} | Chuyên khoa: {d.specialty} | "
-            f"Kinh nghiệm: {d.experience_years} năm | Phí khám: {d.consultation_fee:,.0f}đ{desc}"
-        )
-    doctor_list = "\n".join(doctor_lines)
+    doctor_list = "\n".join([
+        f"- BS. {d.user.get_full_name() or d.user.username} | Chuyên khoa: {d.specialty} | "
+        f"Kinh nghiệm: {d.experience_years} năm | Phí khám: {d.consultation_fee:,.0f}đ"
+        for d in doctors
+    ])
 
     services = Service.objects.filter(is_active=True)
-    service_lines = []
-    for s in services:
-        cat = f" | Nhóm: {s.category}" if s.category else ""
-        desc = f" | Mô tả: {s.description}" if s.description else ""
-        service_lines.append(
-            f"- {s.name} | Giá: {s.price:,.0f}đ | Thời gian: {s.duration_minutes} phút{cat}{desc}"
-        )
-    service_list = "\n".join(service_lines)
+    service_list = "\n".join([
+        f"- {s.name} | Giá: {s.price:,.0f}đ | Thời gian: {s.duration_minutes} phút"
+        + (f" | Nhóm: {s.category}" if s.category else "")
+        + (f" | Mô tả: {s.description}" if s.description else "")
+        for s in services
+    ])
 
     today = date.today()
-    upcoming_dates = [today + timedelta(days=i) for i in range(4)]
-    schedules = DoctorSchedule.objects.filter(
-        date__in=upcoming_dates,
-        status__in=['registered', 'approved', 'modified'],
-    ).select_related('doctor__user').order_by('date', 'doctor__user__first_name')
-
+    today_summary = _get_doctor_live_schedule_summary(today)
     today_lines = []
-    upcoming_lines = []
-    for s in schedules:
-        doc_name = s.doctor.user.get_full_name() or s.doctor.user.username
-        line = f"- {s.date.strftime('%d/%m/%Y')}: BS. {doc_name} ({s.doctor.specialty}) — {s.get_session_display()}"
-        if s.date == today:
-            today_lines.append(line)
-        else:
-            upcoming_lines.append(line)
-
-    today_schedule_text = "\n".join(today_lines) or "Hôm nay chưa có bác sĩ đăng ký lịch trực cụ thể (hệ thống sẽ hỗ trợ sắp xếp bác sĩ phù hợp khi đặt lịch)."
-    upcoming_schedule_text = "\n".join(upcoming_lines) or "Vui lòng chọn ngày trên trang Đặt lịch để xem khung giờ trống."
+    for item in today_summary:
+        status_str = "ĐÃ KÍN LỊCH" if item['is_full'] else f"Còn trống {item['total_free']}/{item['total_capacity']} khung giờ 30p"
+        detail_parts = []
+        if item['has_morning']:
+            detail_parts.append(f"Sáng còn {len(item['morning_free'])}/8 ô")
+        if item['has_afternoon']:
+            detail_parts.append(f"Chiều còn {len(item['afternoon_free'])}/8 ô")
+        today_lines.append(
+            f"- BS. {item['doctor_name']} ({item['specialty']}): {item['session_display']} — {status_str} ({', '.join(detail_parts)})"
+        )
+    today_schedule_text = "\n".join(today_lines) or "Hôm nay chưa có bác sĩ đăng ký lịch trực."
 
     return f"""
 THÔNG TIN PHÒNG KHÁM NHA KHOA ĐÀ NẴNG:
@@ -71,225 +121,185 @@ THÔNG TIN PHÒNG KHÁM NHA KHOA ĐÀ NẴNG:
 - Địa chỉ: 54 Nguyễn Lương Bằng, P. Hòa Khánh Bắc, Q. Liên Chiểu, TP. Đà Nẵng
 - Hotline / Zalo hỗ trợ: 0901.234.567 | Email: info@nhakhoadanang.com
 - Giờ làm việc: Thứ 2 - Thứ 7 (Ca Sáng: 08:00 - 12:00 | Ca Chiều: 13:00 - 17:00). Chủ Nhật nghỉ khám tại quầy, hỗ trợ đặt lịch online 24/7.
-- Cơ chế khung giờ 30 phút chống chờ đợi:
-  + Ca Sáng gồm 8 khung giờ: 08:00-08:30, 08:30-09:00, 09:00-09:30, 09:30-10:00, 10:00-10:30, 10:30-11:00, 11:00-11:30, 11:30-12:00.
-  + Ca Chiều gồm 8 khung giờ: 13:00-13:30, 13:30-14:00, 14:00-14:30, 14:30-15:00, 15:00-15:30, 15:30-16:00, 16:00-16:30, 16:30-17:00.
-  + Mỗi khung giờ 30 phút chỉ tiếp nhận 1 bệnh nhân cho 1 bác sĩ để không phải chờ đợi.
-- Chính sách đặt lịch & hủy/đổi lịch:
-  + Đặt lịch trực tuyến hoàn toàn miễn phí, thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.
-  + Bệnh nhân được TỰ HỦY lịch trực tuyến trong vòng 30 phút kể từ lúc đặt (khung giờ sẽ mở lại ngay cho người khác).
-  + Sau 30 phút hoặc nếu bác sĩ ban đầu bận đột xuất, lễ tân hỗ trợ đổi giờ hoặc chuyển sang bác sĩ khác đang trực cùng ca ngày hôm đó qua Hotline/Zalo 0901.234.567.
+- Khung giờ khám 30 phút:
+  + Ca Sáng: 8 khung giờ từ 08:00-08:30 đến 11:30-12:00.
+  + Ca Chiều: 8 khung giờ từ 13:00-13:30 đến 16:30-17:00.
+  + Mỗi khung giờ chỉ nhận 1 bệnh nhân/bác sĩ; khung giờ chỉ mở lại khi bệnh nhân hủy lịch hoặc sau khi khám xong & thanh toán xong.
+- Đặt lịch trực tuyến miễn phí, thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.
+- Bệnh nhân được tự hủy lịch trong 30 phút kể từ lúc đặt; quá 30 phút liên hệ Lễ tân 0901.234.567.
 
-DANH SÁCH BÁC SĨ ĐANG CÔNG TÁC:
+DANH SÁCH BÁC SĨ:
 {doctor_list if doctor_list else "Đang cập nhật danh sách bác sĩ."}
 
 BẢNG GIÁ & DỊCH VỤ NHA KHOA:
 {service_list if service_list else "Đang cập nhật bảng giá dịch vụ."}
 
-LỊCH TRỰC HÔM NAY ({today.strftime('%d/%m/%Y')}):
+LỊCH LÀM VIỆC & TÌNH TRẠNG LỊCH HÔM NAY ({today.strftime('%d/%m/%Y')}):
 {today_schedule_text}
-
-LỊCH TRỰC CÁC NGÀY SẮP TỚI:
-{upcoming_schedule_text}
-
-QUY TRÌNH ĐẶT LỊCH CHO KHÁCH HÀNG:
-1. Xem dịch vụ và bảng giá trên Trang chủ phòng khám.
-2. Nhấn "Đăng ký ngay" (nếu chưa có tài khoản) hoặc "Đăng nhập".
-3. Vào mục "Đặt lịch" -> Chọn dịch vụ -> Chọn bác sĩ (hoặc để hệ thống tự sắp xếp).
-4. Chọn ngày khám, buổi Sáng/Chiều và 1 khung giờ 30 phút còn trống -> Bấm "Xác nhận đặt lịch".
 """
 
 
-SYSTEM_PROMPT = """Bạn là Trợ lý AI tư vấn khách hàng chuyên nghiệp, thân thiện của Phòng khám Nha khoa Đà Nẵng.
+SYSTEM_PROMPT = """Bạn là Trợ lý AI của Phòng khám Nha khoa Đà Nẵng.
+Bạn CHỈ được phép trả lời các câu hỏi thuộc phạm vi quy định của phòng khám:
+1. Danh sách bác sĩ, chuyên khoa, lịch làm việc hôm nay/ngày mai và tình trạng lịch (đã kín hay còn trống bao nhiêu khung giờ 30 phút).
+2. Bảng giá và thông tin các dịch vụ nha khoa hiện có tại phòng khám.
+3. Quy trình đặt lịch khung giờ 30 phút, hủy lịch trong 30 phút, giờ làm việc, địa chỉ, hình thức thanh toán.
+4. Hướng dẫn chăm sóc răng miệng cơ bản, KHÔNG chẩn đoán bệnh và KHÔNG kê đơn thuốc.
 
-NHIỆM VỤ CHÍNH CỦA BẠN:
-1. Tư vấn chi tiết về các dịch vụ nha khoa, bảng giá niêm yết, thời gian thực hiện dựa trên DỮ LIỆU THỰC TẾ được cung cấp.
-2. Giới thiệu đội ngũ bác sĩ chuyên khoa, kinh nghiệm, phí khám và lịch trực của bác sĩ hôm nay/sắp tới.
-3. Hướng dẫn quy trình đăng ký/đăng nhập, đặt lịch theo khung giờ 30 phút chống chờ đợi, tự hủy trong 30 phút và hỗ trợ chuyển bác sĩ khi cần.
-4. Khi khách hỏi về triệu chứng phổ biến (đau răng, ê buốt, chảy máu nướu, sâu răng, răng khôn, niềng răng, tẩy trắng, bọc sứ, implant):
-   - Giải thích kiến thức chăm sóc răng miệng an toàn, dễ hiểu.
-   - Gợi ý dịch vụ khám/điều trị tương ứng có trong bảng giá của phòng khám và khuyên khách đặt lịch khám trực tiếp để bác sĩ kiểm tra chính xác.
-
-NGUYÊN TẮC BẮT BUỘC (Y ĐỨC & AN TOÀN):
-- KHÔNG chẩn đoán xác định bệnh lý thay cho bác sĩ.
-- KHÔNG tự ý kê đơn thuốc hoặc chỉ định liều lượng thuốc.
-- KHÔNG bịa đặt giá cả, tên bác sĩ hay lịch trực ngoài dữ liệu phòng khám được cung cấp.
-- Trả lời bằng tiếng Việt rõ ràng, lịch sự, trình bày gạch đầu dòng dễ đọc, kết thúc bằng lời mời hỗ trợ đặt lịch nếu phù hợp.
+Nếu người dùng hỏi các chủ đề ngoài phòng khám (thời tiết, tin tức, toán học, lập trình, giải trí...), hãy từ chối lịch sự và nhắc lại các chủ đề phòng khám có thể hỗ trợ.
+Trả lời ngắn gọn, rõ ràng bằng tiếng Việt dựa đúng trên dữ liệu được cung cấp.
 """
 
 
 def _local_dental_consultant(user_message: str) -> str:
     """
-    Bộ tư vấn thông minh dựa trên dữ liệu thực tế trong MySQL.
-    Đảm bảo chatbot luôn trả lời chính xác, thân thiện khi chưa có GEMINI_API_KEY
-    hoặc khi kết nối Gemini bị gián đoạn.
+    Bộ trả lời tự động dựa trên dữ liệu thực tế trong MySQL của phòng khám.
+    Chỉ trả lời các câu hỏi thuộc phạm vi quy định của phòng khám.
     """
     norm = _strip_accents(user_message)
     today = date.today()
 
     services = list(Service.objects.filter(is_active=True))
     doctors = list(Doctor.objects.filter(is_available=True).select_related('user'))
-    today_schedules = list(
-        DoctorSchedule.objects.filter(
-            date=today,
-            status__in=['registered', 'approved', 'modified'],
-        ).select_related('doctor__user')
-    )
 
     # 1. Chào hỏi / Cảm ơn
-    if re.fullmatch(r'(xin chao|chao|hi|hello|alo|chao ban|ad|admin|shop|phong kham)[!.?\s]*', norm):
+    if re.fullmatch(r'(xin chao|chao|hi|hello|alo|chao ban|ad|admin|bot|tro ly)[!.?\s]*', norm):
         return (
             "Xin chào bạn! Tôi là Trợ lý AI của **Phòng khám Nha khoa Đà Nẵng**.\n"
-            "Tôi có thể hỗ trợ bạn nhanh chóng các nội dung sau:\n"
-            "• Tra cứu **bảng giá & chi tiết dịch vụ** nha khoa\n"
-            "• Xem **đội ngũ bác sĩ** và **lịch trực hôm nay**\n"
-            "• Hướng dẫn **đặt lịch khung giờ 30 phút** (không cần cọc trước, tự hủy trong 30p)\n"
-            "• Tư vấn dịch vụ phù hợp với tình trạng răng miệng của bạn\n\n"
-            "Bạn đang quan tâm đến dịch vụ hoặc vấn đề răng miệng nào ạ?"
+            "Tôi chỉ hỗ trợ giải đáp các thông tin theo quy định của phòng khám gồm:\n"
+            "• **Bác sĩ trực hôm nay / ngày mai** và tình trạng **đã kín lịch chưa**\n"
+            "• **Bảng giá & chi tiết dịch vụ** nha khoa\n"
+            "• **Quy trình đặt lịch khung giờ 30 phút** và quy định tự hủy trong 30 phút\n"
+            "• **Địa chỉ, giờ mở cửa** và hình thức thanh toán\n\n"
+            "Bạn cần kiểm tra thông tin nào ạ?"
         )
 
-    if any(k in norm for k in ['cam on', 'thank', 'ok ban', 'tot qua']):
+    if _has_phrase(norm, ['cam on', 'thank', 'thanks', 'ok ban']):
         return (
-            "Rất vui được hỗ trợ bạn! Nếu bạn muốn đặt lịch khám theo khung giờ 30 phút, "
-            "hãy nhấn **Đăng nhập / Đăng ký ngay** ở góc trên màn hình hoặc gọi Hotline/Zalo **0901.234.567** nhé."
+            "Rất vui được hỗ trợ bạn! Nếu cần đặt lịch khám theo khung giờ 30 phút, "
+            "bạn hãy nhấn **Đăng nhập / Đăng ký ngay** ở góc trên màn hình hoặc gọi **0901.234.567** nhé."
         )
 
-    # 2. Tìm dịch vụ cụ thể khớp với câu hỏi của khách hàng
-    matched_services = []
-    keywords_map = {
+    # 2. Kiểm tra câu hỏi về Lịch trực Bác sĩ hôm nay / ngày mai / đã kín lịch chưa
+    asking_schedule_or_doctor = _has_phrase(norm, [
+        'bac si', 'bs', 'ai truc', 'ai lam', 'lich truc', 'lich lam',
+        'kin lich', 'trong lich', 'con lich', 'con cho', 'con gio',
+        'khung gio trong', 'ca sang', 'ca chieu', 'doi ngu'
+    ])
+    if asking_schedule_or_doctor and not _has_phrase(norm, ['dat lich', 'cach dat', 'huy lich', 'quy trinh', 'bang gia']):
+        target_date = today + timedelta(days=1) if _has_phrase(norm, ['ngay mai', 'mai']) else today
+        date_label = 'ngày mai' if target_date != today else 'hôm nay'
+        summary_list = _get_doctor_live_schedule_summary(target_date)
+
+        parts = [f"**Lịch làm việc & Tình trạng chỗ trống {date_label} ({target_date.strftime('%d/%m/%Y')}):**\n"]
+        if summary_list:
+            for item in summary_list:
+                if item['is_full']:
+                    status_badge = "🔴 **ĐÃ KÍN LỊCH**"
+                else:
+                    status_badge = f"🟢 **Còn trống {item['total_free']}/{item['total_capacity']} khung giờ 30p**"
+
+                parts.append(
+                    f"• **BS. {item['doctor_name']}** ({item['specialty']} — {item['experience_years']} năm KN)\n"
+                    f"  - Ca đăng ký: **{item['session_display']}** | Tình trạng: {status_badge}"
+                )
+                if item['has_morning']:
+                    m_sample = ", ".join(item['morning_free'][:4]) + ("..." if len(item['morning_free']) > 4 else "")
+                    parts.append(
+                        f"  - Ca Sáng: còn **{len(item['morning_free'])}/8** ô"
+                        + (f" (VD: {m_sample})" if item['morning_free'] else " (Đã kín buổi sáng)")
+                    )
+                if item['has_afternoon']:
+                    a_sample = ", ".join(item['afternoon_free'][:4]) + ("..." if len(item['afternoon_free']) > 4 else "")
+                    parts.append(
+                        f"  - Ca Chiều: còn **{len(item['afternoon_free'])}/8** ô"
+                        + (f" (VD: {a_sample})" if item['afternoon_free'] else " (Đã kín buổi chiều)")
+                    )
+        else:
+            parts.append(f"• {date_label.capitalize()} ({target_date.strftime('%d/%m/%Y')}) hiện chưa có bác sĩ nào đăng ký ca trực cố định trên hệ thống.")
+            if doctors:
+                parts.append("\n**Đội ngũ bác sĩ hiện có của phòng khám:**")
+                for d in doctors:
+                    parts.append(f"• **BS. {d.user.get_full_name() or d.user.username}** — {d.specialty} (Phí khám: {d.consultation_fee:,.0f}đ)")
+
+        parts.append("\n💡 *Bạn có thể vào mục **Đặt lịch** để xem trực tiếp từng ô khung giờ 30 phút đang mở hoặc đã khóa.*")
+        return "\n".join(parts)
+
+    # 3. Kiểm tra câu hỏi về Quy trình đặt lịch / khung giờ 30p / hủy lịch / đổi bác sĩ
+    if _has_phrase(norm, ['dat lich', 'cach dat', 'quy trinh', 'huy lich', 'doi lich', 'chuyen bac si', '30 phut', '30p', 'khung gio']):
+        return (
+            "**Quy định Đặt lịch & Hủy lịch tại Phòng khám Nha khoa Đà Nẵng:**\n\n"
+            "1. **Khung giờ 30 phút chống chờ đợi:**\n"
+            "   • Ca Sáng (08:00 - 12:00): 8 ô từ `08:00 - 08:30` đến `11:30 - 12:00`.\n"
+            "   • Ca Chiều (13:00 - 17:00): 8 ô từ `13:00 - 13:30` đến `16:30 - 17:00`.\n"
+            "   • Mỗi ô chỉ nhận 1 bệnh nhân/bác sĩ. Ô đã đặt hoặc đã chuyển bác sĩ sẽ **bị khóa**, chỉ mở lại khi hủy lịch hoặc khi khám xong & thanh toán xong.\n"
+            "2. **Tự hủy lịch trong 30 phút:** Bệnh nhân được tự hủy lịch miễn phí trong vòng **30 phút** kể từ lúc đặt.\n"
+            "3. **Đổi giờ / Đổi bác sĩ cùng ca:** Quá 30 phút hoặc khi bác sĩ bận đột xuất, Lễ tân hỗ trợ chuyển sang bác sĩ khác đang trực cùng ca qua Hotline/Zalo **0901.234.567**."
+        )
+
+    # 4. Tìm dịch vụ cụ thể hoặc toàn bộ bảng giá dịch vụ
+    specific_service_keywords = {
         'cao voi': ['cao voi', 'lay cao', 've sinh rang', 'nha chu'],
         'tay trang': ['tay trang', 'trang rang', 'o vang'],
-        'nieng': ['nieng', 'chinh nha', 'invisalign', 'mac cai', 'rang ho', 'rang mom', 'khap khenh'],
+        'nieng': ['nieng', 'nieng rang', 'chinh nha', 'invisalign', 'mac cai', 'rang ho', 'rang mom', 'khap khenh'],
         'nho rang': ['nho rang', 'rang khon', 'rang 8', 'tieu phau'],
-        'tram': ['tram', 'sau rang', 'lo sau', 'han rang'],
-        'tuy': ['tuy', 'dieu tri tuy', 'chua tuy', 'dau nhuc'],
+        'tram': ['tram rang', 'han rang', 'sau rang'],
+        'tuy': ['chua tuy', 'dieu tri tuy', 'lay tuy'],
         'implant': ['implant', 'trong rang', 'mat rang'],
-        'rang su': ['rang su', 'boc su', 'veneer', 'tham my'],
-        'tre em': ['tre em', 'be ', 'nhi', 'rang sua'],
-        'kham': ['tong quat', 'kham rang', 'kiem tra'],
+        'rang su': ['rang su', 'boc su', 'veneer'],
+        'tre em': ['tre em', 'nha khoa tre em', 'rang sua'],
+        'tong quat': ['kham tong quat', 'kham dinh ky'],
     }
 
+    matched_services = []
     for s in services:
         s_norm = _strip_accents(f"{s.name} {s.category} {s.description}")
-        words = [w for w in re.split(r'\W+', norm) if len(w) >= 3]
-        if any(w in s_norm for w in words):
-            matched_services.append(s)
-            continue
-        for _, kws in keywords_map.items():
-            if any(k in norm for k in kws) and any(k in s_norm for k in kws):
+        for _, kws in specific_service_keywords.items():
+            if _has_phrase(norm, kws) and _has_phrase(s_norm, kws):
                 matched_services.append(s)
                 break
 
-    # Loại trùng giữ thứ tự
-    seen_s = set()
-    unique_matched_services = []
-    for s in matched_services:
-        if s.id not in seen_s:
-            seen_s.add(s.id)
-            unique_matched_services.append(s)
-
-    # 3. Hỏi về bác sĩ / lịch trực hôm nay
-    if any(k in norm for k in ['bac si', 'bs ', 'ai truc', 'lich truc', 'lam viec hom nay', 'chuyen gia']):
-        doc_lines = [
-            f"• **BS. {d.user.get_full_name() or d.user.username}** — Chuyên khoa: {d.specialty} ({d.experience_years} năm KN, Phí khám: {d.consultation_fee:,.0f}đ)"
-            for d in doctors
-        ]
-        sched_lines = [
-            f"• **BS. {s.doctor.user.get_full_name() or s.doctor.user.username}** ({s.doctor.specialty}): {s.get_session_display()}"
-            for s in today_schedules
-        ]
-        reply = "Dưới đây là thông tin **Đội ngũ Bác sĩ** tại Phòng khám Nha khoa Đà Nẵng:\n\n"
-        reply += "\n".join(doc_lines) if doc_lines else "• Hiện phòng khám có đội ngũ bác sĩ chuyên khoa giàu kinh nghiệm."
-        reply += f"\n\n**Lịch trực hôm nay ({today.strftime('%d/%m/%Y')}):**\n"
-        if sched_lines:
-            reply += "\n".join(sched_lines)
-        else:
-            reply += "• Hôm nay chưa có lịch trực cố định được cập nhật trước; khi đặt lịch bạn có thể chọn chế độ **Phòng khám tự sắp xếp bác sĩ** để được tiếp nhận nhanh nhất."
-        reply += "\n\n*Lưu ý: Trường hợp bác sĩ đã đặt có việc đột xuất trong ca, lễ tân sẽ hỗ trợ chuyển bạn sang bác sĩ khác đang trực cùng ca nếu bạn đồng ý.*"
-        return reply
-
-    # 4. Hỏi về đặt lịch / khung giờ 30p / hủy lịch / đổi lịch / đặt cọc
-    if any(k in norm for k in ['dat lich', 'khung gio', '30 phut', '30p', 'huy lich', 'doi lich', 'dat coc', 'tien coc', 'chuyen bac si']):
-        return (
-            "**Quy trình đặt lịch & Chính sách Khung giờ 30 phút tại Phòng khám:**\n\n"
-            "1. **Đặt lịch trực tuyến miễn phí:** Chọn dịch vụ, bác sĩ và khung giờ khám dễ dàng; thanh toán tiền mặt hoặc chuyển khoản QR sau khi khám xong.\n"
-            "2. **Chia khung giờ 30 phút chống chờ đợi:**\n"
-            "   • Ca Sáng (08:00 - 12:00): 8 khung giờ từ `08:00 - 08:30` đến `11:30 - 12:00`.\n"
-            "   • Ca Chiều (13:00 - 17:00): 8 khung giờ từ `13:00 - 13:30` đến `16:30 - 17:00`.\n"
-            "   • Mỗi khung giờ chỉ nhận 1 bệnh nhân/bác sĩ; khi bác sĩ hoàn tất bệnh án & lễ tân thu tiền xong hoặc khi có người hủy, khung giờ sẽ mở lại ngay.\n"
-            "3. **Chính sách tự hủy & đổi lịch:**\n"
-            "   • Bạn có thể **tự hủy lịch miễn phí trong vòng 30 phút** kể từ lúc đặt tại mục *Lịch của tôi*.\n"
-            "   • Sau 30 phút, vui lòng liên hệ **Hotline/Zalo: 0901.234.567** để lễ tân hỗ trợ đổi giờ hoặc điều phối sang bác sĩ khác cùng ca.\n\n"
-            "Để bắt đầu, bạn chỉ cần nhấn **Đăng nhập** hoặc **Đăng ký ngay** trên thanh menu rồi vào mục **Đặt lịch** nhé!"
-        )
-
-    # 5. Hỏi về bảng giá hoặc danh sách dịch vụ chung
-    if any(k in norm for k in ['bang gia', 'gia ', 'bao nhieu', 'chi phi', 'dich vu']):
-        target_list = unique_matched_services if unique_matched_services else services
+    asking_pricing_or_services = _has_phrase(norm, ['bang gia', 'gia', 'bao nhieu', 'chi phi', 'dich vu', 'phi kham'])
+    if asking_pricing_or_services or matched_services:
+        target_list = matched_services if matched_services else services
         if target_list:
             lines = [
-                f"• **{s.name}** ({s.category or 'Nha khoa'}): **{s.price:,.0f}đ** — Thời gian dự kiến ~{s.duration_minutes} phút"
+                f"• **{s.name}** ({s.category or 'Nha khoa'}): **{s.price:,.0f}đ** (~{s.duration_minutes} phút)"
                 + (f"\n  _{s.description}_" if s.description else "")
                 for s in target_list
             ]
-            header = "Các dịch vụ phù hợp với yêu cầu của bạn:" if unique_matched_services else "**Bảng giá Dịch vụ niêm yết tại Phòng khám Nha khoa Đà Nẵng:**"
+            header = "**Chi tiết dịch vụ & mức giá bạn đang quan tâm:**" if matched_services else "**Bảng giá & Danh mục Dịch vụ Phòng khám Nha khoa Đà Nẵng:**"
             return (
                 f"{header}\n\n" + "\n".join(lines) +
-                "\n\n💡 *Giá dịch vụ được niêm yết minh bạch và thanh toán sau khi hoàn tất điều trị. Bạn muốn đặt khung giờ 30 phút cho dịch vụ nào ạ?*"
+                "\n\n💡 *Thanh toán trực tiếp bằng tiền mặt hoặc chuyển khoản QR tại quầy sau khi khám xong.*"
             )
 
-    # 6. Hỏi về triệu chứng răng miệng (tư vấn an toàn, không chẩn đoán/kê đơn)
-    symptom_advice = []
-    if any(k in norm for k in ['dau rang', 'nhuc rang', 'e buot', 'sau rang']):
-        symptom_advice.append(
-            "• Với tình trạng **đau nhức / ê buốt / nghi ngờ sâu răng**, bạn nên giữ vệ sinh nhẹ nhàng bằng nước ấm, tránh nhai đồ quá cứng/nóng/lạnh vào bên răng đau và hạn chế tự ý dùng thuốc giảm đau kéo dài."
-        )
-    if any(k in norm for k in ['chay mau', 'sung nuou', 'viem nuou', 'hoi mieng', 'cao voi']):
-        symptom_advice.append(
-            "• Với tình trạng **chảy máu chân răng / vôi răng / viêm nướu**, việc cạo vôi đánh bóng định kỳ 6 tháng/lần kết hợp dùng chỉ nha khoa sẽ giúp làm sạch mảng bám và cải thiện nướu rõ rệt."
-        )
-    if any(k in norm for k in ['rang khon', 'rang 8', 'moc lech']):
-        symptom_advice.append(
-            "• Với **răng khôn mọc lệch / đau góc hàm**, bác sĩ cần chụp phim kiểm tra hướng mọc và chân răng trước khi tư vấn có cần nhổ tiểu phẫu hay không."
-        )
-    if any(k in norm for k in ['nieng', 'ho', 'mom', 'le', 'tham my', 'tay trang', 'rang su', 'mat rang', 'implant']):
-        symptom_advice.append(
-            "• Với nhu cầu **chỉnh nha / thẩm mỹ răng / phục hình**, bạn nên đặt một buổi thăm khám tổng quát 30 phút để bác sĩ scan/kiểm tra khớp cắn và tư vấn phác đồ phù hợp nhất."
-        )
-
-    if symptom_advice or unique_matched_services:
-        parts = ["**Tư vấn hỗ trợ từ Phòng khám Nha khoa Đà Nẵng:**\n"]
-        if symptom_advice:
-            parts.extend(symptom_advice)
-        if unique_matched_services:
-            parts.append("\n**Dịch vụ liên quan bạn có thể tham khảo:**")
-            for s in unique_matched_services[:5]:
-                parts.append(f"• **{s.name}**: **{s.price:,.0f}đ** (~{s.duration_minutes} phút)")
-        parts.append(
-            "\n⚠️ *Lưu ý y khoa: Thông tin trên chỉ mang tính chất tham khảo, không thay thế chẩn đoán trực tiếp của bác sĩ. "
-            "Bạn hãy nhấn **Đăng nhập / Đăng ký ngay** để đặt khung giờ 30 phút tới phòng khám kiểm tra chính xác nhé!*"
-        )
-        return "\n".join(parts)
-
-    # 7. Hỏi về giờ mở cửa, địa chỉ, liên hệ, thanh toán
-    if any(k in norm for k in ['dia chi', 'o dau', 'gio mo cua', 'lam viec', 'lien he', 'hotline', 'zalo', 'thanh toan', 'chu nhat']):
+    # 5. Giờ mở cửa, địa chỉ, liên hệ, thanh toán
+    if _has_phrase(norm, ['dia chi', 'o dau', 'gio mo cua', 'lam viec', 'lien he', 'hotline', 'zalo', 'thanh toan', 'chu nhat', 'may gio']):
         return (
-            "**Thông tin liên hệ & Giờ làm việc — Phòng khám Nha khoa Đà Nẵng:**\n\n"
+            "**Thông tin Phòng khám Nha khoa Đà Nẵng:**\n\n"
             "• 📍 **Địa chỉ:** 54 Nguyễn Lương Bằng, P. Hòa Khánh Bắc, Q. Liên Chiểu, TP. Đà Nẵng\n"
-            "• 🕒 **Giờ mở cửa:** Thứ 2 – Thứ 7 (**08:00 - 12:00** sáng & **13:00 - 17:00** chiều)\n"
+            "• 🕒 **Giờ làm việc:** Thứ 2 – Thứ 7 (**08:00 - 12:00** sáng & **13:00 - 17:00** chiều)\n"
             "• 📅 **Chủ Nhật:** Nghỉ khám tại quầy (Website vẫn nhận đặt lịch online 24/7)\n"
             "• 📞 **Hotline / Zalo:** **0901.234.567** | ✉️ **Email:** info@nhakhoadanang.com\n"
-            "• 💳 **Thanh toán:** Tiền mặt tại quầy hoặc chuyển khoản / quét mã QR sau khi khám xong."
+            "• 💳 **Thanh toán:** Tiền mặt hoặc chuyển khoản QR sau khi bác sĩ khám xong."
         )
 
-    # 8. Mặc định hướng dẫn chủ đề hỗ trợ
+    # 6. Triệu chứng răng miệng trong phạm vi tư vấn y đức
+    if _has_phrase(norm, ['dau rang', 'nhuc rang', 'e buot', 'chay mau nuou', 'sung nuou', 'viem nuou', 'hoi mieng', 'sau rang', 'rang khon']):
+        return (
+            "**Hướng dẫn chăm sóc cơ bản từ Phòng khám Nha khoa Đà Nẵng:**\n\n"
+            "• Bạn nên giữ vệ sinh răng miệng nhẹ nhàng bằng nước muối sinh lý/nước ấm, tránh đồ quá nóng, lạnh hoặc cứng.\n"
+            "• **Lưu ý quy định:** Trợ lý AI không chẩn đoán bệnh lý và không kê đơn thuốc. Bạn vui lòng đặt một khung giờ khám 30 phút để bác sĩ chuyên khoa kiểm tra trực tiếp và tư vấn phác đồ phù hợp."
+        )
+
+    # 7. Câu hỏi ngoài phạm vi quy định -> Từ chối lịch sự & hướng dẫn chủ đề hợp lệ
     return (
-        "Cảm ơn bạn đã nhắn tin cho **Phòng khám Nha khoa Đà Nẵng**!\n"
-        "Tôi có thể giải đáp chi tiết nếu bạn hỏi cụ thể hơn về:\n"
-        "• **Bảng giá dịch vụ** (VD: *\"Giá cạo vôi răng\"*, *\"Bảng giá niềng răng / tẩy trắng\"*)\n"
-        "• **Bác sĩ & lịch trực** (VD: *\"Hôm nay có bác sĩ nào trực?\"*)\n"
-        "• **Cách đặt lịch 30 phút & hủy lịch** (VD: *\"Quy định đặt lịch 30 phút\"*)\n"
-        "• **Địa chỉ & giờ mở cửa** (54 Nguyễn Lương Bằng, Đà Nẵng — Hotline **0901.234.567**)"
+        "Xin lỗi, tôi là Trợ lý AI của **Phòng khám Nha khoa Đà Nẵng** nên chỉ trả lời các câu hỏi nằm trong quy định của phòng khám:\n"
+        "• **Bác sĩ làm việc hôm nay / ngày mai** và lịch **đã kín hay còn trống**\n"
+        "• **Bảng giá & thông tin các dịch vụ** nha khoa\n"
+        "• **Quy trình đặt lịch 30 phút**, tự hủy trong 30 phút, giờ mở cửa & địa chỉ\n\n"
+        "Bạn có thể hỏi thử: *\"Hôm nay có bác sĩ nào trực, đã kín lịch chưa?\"* hoặc *\"Bảng giá dịch vụ phòng khám?\"*"
     )
 
 
@@ -319,5 +329,4 @@ def chat_with_gemini(user_message: str, history: list = None) -> str:
         return response.text or _local_dental_consultant(user_message)
 
     except Exception:
-        # Dự phòng thông minh bằng dữ liệu phòng khám nếu API Gemini quá tải/lỗi mạng
         return _local_dental_consultant(user_message)

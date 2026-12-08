@@ -11,7 +11,7 @@ import {
 import dayjs from 'dayjs'
 import {
   getDailyOverview, getSalaryConfigs, updateSalaryConfig,
-  getPayrolls, calculatePayroll, markPayrollPaid
+  getPayrolls, calculatePayroll, adjustPayroll, markPayrollPaid
 } from '../../api/schedules'
 import { formatMoney, formatDate, formatDateTime } from '../../utils/helpers'
 
@@ -38,10 +38,17 @@ export default function Payroll() {
   const [payrollData, setPayrollData] = useState([])
   const [payrollLoading, setPayrollLoading] = useState(false)
   const [payModalVisible, setPayModalVisible] = useState(false)
+  const [payLoading, setPayLoading] = useState(false)
   const [selectedPayroll, setSelectedPayroll] = useState(null)
+  const [adjustModalVisible, setAdjustModalVisible] = useState(false)
+  const [adjustLoading, setAdjustLoading] = useState(false)
+  const [adjustTarget, setAdjustTarget] = useState(null)
   const [slipModalVisible, setSlipModalVisible] = useState(false)
   const [slipData, setSlipData] = useState(null)
   const [payForm] = Form.useForm()
+  const [adjustForm] = Form.useForm()
+  const bonusWatch = Form.useWatch('bonus', adjustForm)
+  const deductionWatch = Form.useWatch('deduction', adjustForm)
 
   useEffect(() => {
     if (activeTab === 'daily') fetchDailyOverview(selectedDate)
@@ -120,20 +127,52 @@ export default function Payroll() {
     setSelectedPayroll(record)
     payForm.setFieldsValue({
       payment_method: 'Chuyển khoản QR ngân hàng',
-      note: 'Đã hoàn tất thanh toán lương tháng'
+      note: record.note || 'Đã hoàn tất thanh toán lương tháng'
     })
     setPayModalVisible(true)
   }
 
   const handleConfirmPay = async () => {
+    setPayLoading(true)
     try {
       const values = await payForm.validateFields()
       await markPayrollPaid(selectedPayroll.id, values)
       message.success(`Đã xác nhận chi trả lương cho ${selectedPayroll.user_name}`)
       setPayModalVisible(false)
       fetchPayroll(selectedMonth)
-    } catch {
-      message.error('Không thể cập nhật trạng thái chi trả.')
+    } catch (err) {
+      if (!err?.errorFields) {
+        message.error(err?.response?.data?.detail || 'Không thể cập nhật trạng thái chi trả.')
+      }
+    } finally {
+      setPayLoading(false)
+    }
+  }
+
+  const handleOpenAdjustModal = (record) => {
+    setAdjustTarget(record)
+    adjustForm.setFieldsValue({
+      bonus: Number(record.bonus) || 0,
+      deduction: Number(record.deduction) || 0,
+      note: record.note || ''
+    })
+    setAdjustModalVisible(true)
+  }
+
+  const handleSaveAdjust = async () => {
+    setAdjustLoading(true)
+    try {
+      const values = await adjustForm.validateFields()
+      await adjustPayroll(adjustTarget.id, values)
+      message.success(`Đã cập nhật thưởng & khấu trừ/phạt cho ${adjustTarget.user_name}`)
+      setAdjustModalVisible(false)
+      fetchPayroll(selectedMonth)
+    } catch (err) {
+      if (!err?.errorFields) {
+        message.error(err?.response?.data?.detail || 'Không thể cập nhật thưởng / khấu trừ.')
+      }
+    } finally {
+      setAdjustLoading(false)
     }
   }
 
@@ -281,6 +320,23 @@ export default function Payroll() {
       )
     },
     {
+      title: 'Thưởng / Khấu trừ',
+      key: 'bonus_deduction',
+      render: (_, r) => (
+        <div style={{ fontSize: 12 }}>
+          <div style={{ color: '#0284c7' }}>Thưởng: +{formatMoney(r.bonus)}</div>
+          <div style={{ color: Number(r.deduction) > 0 ? '#dc2626' : '#64748b', fontWeight: Number(r.deduction) > 0 ? 600 : 400 }}>
+            Phạt/KT: -{formatMoney(r.deduction)}
+          </div>
+          {r.note && Number(r.deduction) > 0 && (
+            <div style={{ fontSize: 11, color: '#94a3b8', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {r.note}
+            </div>
+          )}
+        </div>
+      )
+    },
+    {
       title: 'Tổng thực lĩnh',
       dataIndex: 'net_salary',
       key: 'net_salary',
@@ -310,7 +366,7 @@ export default function Payroll() {
       title: 'Thao tác',
       key: 'action',
       render: (_, r) => (
-        <Space>
+        <Space wrap>
           <Button
             size="small"
             icon={<FileTextOutlined />}
@@ -318,6 +374,15 @@ export default function Payroll() {
           >
             Phiếu lương
           </Button>
+          {r.status !== 'paid' && (
+            <Button
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => handleOpenAdjustModal(r)}
+            >
+              Thưởng / Phạt
+            </Button>
+          )}
           {r.status !== 'paid' ? (
             <Button
               size="small"
@@ -572,16 +637,26 @@ export default function Payroll() {
                       {dailyData.receptionists.map((rec) => (
                         <Col xs={24} sm={12} key={rec.id}>
                           <Card size="small" style={{ borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                            <Space align="start">
-                              <UserOutlined style={{ color: '#722ed1', fontSize: 20, marginTop: 4 }} />
-                              <div>
-                                <strong style={{ fontSize: 14, color: '#003366' }}>{rec.name}</strong>
-                                <div style={{ fontSize: 12, color: '#64748b' }}>SĐT: {rec.phone || 'Chưa cập nhật'}</div>
-                                <div style={{ fontSize: 12, color: '#722ed1', marginTop: 4 }}>
-                                  <strong>Nhiệm vụ:</strong> {rec.task}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                              <Space align="start">
+                                <UserOutlined style={{ color: '#722ed1', fontSize: 20, marginTop: 4 }} />
+                                <div>
+                                  <strong style={{ fontSize: 14, color: '#003366' }}>{rec.name}</strong>
+                                  <div style={{ fontSize: 12, color: '#64748b' }}>SĐT: {rec.phone || 'Chưa cập nhật'}</div>
+                                  <div style={{ fontSize: 12, color: '#722ed1', marginTop: 4 }}>
+                                    <strong>Nhiệm vụ:</strong> {rec.task}
+                                  </div>
+                                  {rec.notes && (
+                                    <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                                      <em>Ghi chú chấm ca: {rec.notes}</em>
+                                    </div>
+                                  )}
                                 </div>
-                              </div>
-                            </Space>
+                              </Space>
+                              <Tag color={rec.has_checked_in ? 'green' : 'default'}>
+                                {rec.has_checked_in ? `${rec.session_display} (${rec.shifts_count} ca)` : 'Chưa chấm ca'}
+                              </Tag>
+                            </div>
                           </Card>
                         </Col>
                       ))}
@@ -818,12 +893,94 @@ export default function Payroll() {
         </Form>
       </Modal>
 
+      {/* Modal điều chỉnh Thưởng thêm & Khấu trừ / Phạt */}
+      <Modal
+        title={`Thưởng thêm & Khấu trừ / Phạt: ${adjustTarget?.user_name}`}
+        open={adjustModalVisible}
+        onCancel={() => setAdjustModalVisible(false)}
+        onOk={handleSaveAdjust}
+        confirmLoading={adjustLoading}
+        okText="Lưu điều chỉnh & Cập nhật lương"
+        cancelText="Hủy bỏ"
+        width={540}
+      >
+        {adjustTarget && (
+          <div>
+            <Alert
+              type="info"
+              showIcon
+              message={`Kỳ lương Tháng ${adjustTarget.month}/${adjustTarget.year} — Tổng trước thưởng/phạt: ${formatMoney(
+                (Number(adjustTarget.shift_salary) || 0) +
+                (Number(adjustTarget.base_salary) || 0) +
+                (Number(adjustTarget.commission_amount) || 0) +
+                (Number(adjustTarget.allowance) || 0)
+              )}`}
+              style={{ marginBottom: 16 }}
+            />
+            <Form form={adjustForm} layout="vertical">
+              <Form.Item
+                name="bonus"
+                label="Thưởng thêm (VNĐ)"
+                rules={[{ required: true, message: 'Vui lòng nhập số tiền thưởng (0 nếu không có)' }]}
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                  addonAfter="VNĐ"
+                  min={0}
+                  step={50000}
+                />
+              </Form.Item>
+
+              <Form.Item
+                name="deduction"
+                label="Khấu trừ / Phạt (VNĐ)"
+                rules={[{ required: true, message: 'Vui lòng nhập số tiền khấu trừ/phạt (0 nếu không có)' }]}
+                extra="Ví dụ: trừ đi trễ, nghỉ đột xuất không báo trước, ứng lương giữa tháng..."
+              >
+                <InputNumber
+                  style={{ width: '100%' }}
+                  formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                  parser={(value) => value.replace(/\$\s?|(,*)/g, '')}
+                  addonAfter="VNĐ"
+                  min={0}
+                  step={50000}
+                />
+              </Form.Item>
+
+              <Form.Item name="note" label="Lý do khấu trừ / Phạt / Ghi chú">
+                <Input.TextArea rows={2} placeholder="Nhập rõ lý do thưởng hoặc khấu trừ/phạt..." />
+              </Form.Item>
+            </Form>
+
+            <div style={{ padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text strong>Tổng thực lĩnh dự kiến sau điều chỉnh:</Text>
+              <strong style={{ fontSize: 18, color: '#0284c7' }}>
+                {formatMoney(
+                  Math.max(
+                    0,
+                    (Number(adjustTarget.shift_salary) || 0) +
+                    (Number(adjustTarget.base_salary) || 0) +
+                    (Number(adjustTarget.commission_amount) || 0) +
+                    (Number(adjustTarget.allowance) || 0) +
+                    (Number(bonusWatch) || 0) -
+                    (Number(deductionWatch) || 0)
+                  )
+                )}
+              </strong>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Modal xác nhận chi trả lương */}
       <Modal
         title={`Xác nhận Chi trả lương: ${selectedPayroll?.user_name}`}
         open={payModalVisible}
         onCancel={() => setPayModalVisible(false)}
         onOk={handleConfirmPay}
+        confirmLoading={payLoading}
         okText="Xác nhận đã thanh toán"
         cancelText="Đóng"
       >
@@ -847,7 +1004,7 @@ export default function Payroll() {
               >
                 <Select>
                   <Option value="Chuyển khoản QR ngân hàng">Chuyển khoản QR ngân hàng</Option>
-                  <Option value="Tiền mặt">Tiền mặt tại quầy</Option>
+                  <Option value="Tiền mặt tại quầy">Tiền mặt tại quầy</Option>
                 </Select>
               </Form.Item>
               <Form.Item name="note" label="Ghi chú thanh toán">
@@ -868,7 +1025,7 @@ export default function Payroll() {
             Đóng
           </Button>
         ]}
-        width={650}
+        width={680}
       >
         {slipData && (
           <div style={{ padding: 10 }}>
@@ -915,8 +1072,15 @@ export default function Payroll() {
                 +{formatMoney(slipData.bonus)}
               </Descriptions.Item>
               <Descriptions.Item label="Khấu trừ / Phạt" span={2}>
-                -{formatMoney(slipData.deduction)}
+                <span style={{ color: Number(slipData.deduction) > 0 ? '#dc2626' : 'inherit', fontWeight: 600 }}>
+                  -{formatMoney(slipData.deduction)}
+                </span>
               </Descriptions.Item>
+              {slipData.note && (
+                <Descriptions.Item label="Ghi chú / Lý do" span={2}>
+                  {slipData.note}
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label="TỔNG THỰC LĨNH" span={2}>
                 <span style={{ fontSize: 20, fontWeight: 700, color: '#16a34a' }}>
                   {formatMoney(slipData.net_salary)}
@@ -931,6 +1095,21 @@ export default function Payroll() {
                 {slipData.payment_method || 'Chưa chi trả'}
               </Descriptions.Item>
             </Descriptions>
+
+            {slipData.shift_details && slipData.shift_details.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <Text strong style={{ color: '#003366', display: 'block', marginBottom: 8 }}>
+                  Chi tiết các ngày làm việc đã đăng ký / chấm ca trong tháng ({slipData.shift_details.length} ngày):
+                </Text>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {slipData.shift_details.map((sd) => (
+                    <Tag key={sd.date} color="blue">
+                      {formatDate(sd.date)}: {sd.session_display} ({sd.shifts_count} ca)
+                    </Tag>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>

@@ -120,6 +120,7 @@ class PayrollRecordSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     phone = serializers.CharField(source='user.phone', read_only=True)
     specialty = serializers.SerializerMethodField()
+    shift_details = serializers.SerializerMethodField()
 
     class Meta:
         model = PayrollRecord
@@ -130,7 +131,8 @@ class PayrollRecordSerializer(serializers.ModelSerializer):
             'total_shifts', 'morning_shifts', 'afternoon_shifts', 'total_patients_examined',
             'shift_rate_applied', 'shift_salary', 'base_salary', 'commission_amount',
             'allowance', 'bonus', 'deduction', 'net_salary',
-            'status', 'payment_method', 'paid_at', 'note', 'created_at', 'updated_at'
+            'status', 'payment_method', 'paid_at', 'note', 'shift_details',
+            'created_at', 'updated_at'
         ]
         read_only_fields = [
             'id', 'user', 'created_at', 'updated_at'
@@ -143,6 +145,39 @@ class PayrollRecordSerializer(serializers.ModelSerializer):
         if hasattr(obj.user, 'doctor_profile'):
             return obj.user.doctor_profile.specialty
         return ''
+
+    def get_shift_details(self, obj):
+        """Trả về danh sách ngày & ca làm việc thực tế khớp với đăng ký/chấm ca trong tháng."""
+        if obj.user.role == 'doctor':
+            rows = DoctorSchedule.objects.filter(
+                doctor__user=obj.user,
+                date__year=obj.year,
+                date__month=obj.month,
+                status__in=['registered', 'approved', 'modified']
+            ).order_by('date')
+            return [
+                {
+                    'date': str(r.date),
+                    'session': r.session,
+                    'session_display': r.get_session_display(),
+                    'shifts_count': 2 if r.session == 'full' else 1,
+                }
+                for r in rows
+            ]
+        rows = StaffAttendance.objects.filter(
+            user=obj.user,
+            date__year=obj.year,
+            date__month=obj.month,
+        ).order_by('date')
+        return [
+            {
+                'date': str(r.date),
+                'session': r.session,
+                'session_display': r.get_session_display(),
+                'shifts_count': 2 if r.session == 'full' else 1,
+            }
+            for r in rows
+        ]
 
 
 class StaffAttendanceSerializer(serializers.ModelSerializer):

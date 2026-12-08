@@ -102,7 +102,7 @@ class PayrollRecord(models.Model):
     net_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0, help_text='Tổng lương thực lĩnh')
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
-    payment_method = models.CharField(max_length=20, blank=True, help_text='Hình thức chi trả (Tiền mặt / Chuyển khoản)')
+    payment_method = models.CharField(max_length=100, blank=True, help_text='Hình thức chi trả (Tiền mặt / Chuyển khoản)')
     paid_at = models.DateTimeField(null=True, blank=True, help_text='Thời điểm thực hiện chi trả lương')
     note = models.TextField(blank=True, help_text='Ghi chú bảng lương')
     created_at = models.DateTimeField(auto_now_add=True)

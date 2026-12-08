@@ -1,5 +1,6 @@
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import viewsets, filters, status
 from rest_framework.decorators import action
@@ -253,18 +254,27 @@ class DoctorScheduleViewSet(viewsets.ModelViewSet):
                 'patients': patient_list,
             })
 
-        # Danh sách nhân viên lễ tân hỗ trợ ngày hôm đó
-        receptionists = User.objects.filter(role='receptionist', is_active=True)
-        receptionist_list = [
-            {
+        # Danh sách nhân viên lễ tân đối chiếu theo dữ liệu chấm ca thực tế ngày đó
+        receptionists = User.objects.filter(role='receptionist', is_active=True).order_by('first_name', 'id')
+        att_map = {
+            a.user_id: a
+            for a in StaffAttendance.objects.filter(date=target_date, user__in=receptionists)
+        }
+        receptionist_list = []
+        for r in receptionists:
+            att = att_map.get(r.id)
+            receptionist_list.append({
                 'id': r.id,
                 'name': r.get_full_name() or r.username,
                 'phone': r.phone,
                 'role': 'Lễ tân tiếp đón & Thu ngân viện phí',
+                'has_checked_in': att is not None,
+                'session': att.session if att else None,
+                'session_display': att.get_session_display() if att else 'Chưa chấm ca',
+                'shifts_count': (2 if att.session == 'full' else 1) if att else 0,
+                'notes': att.notes if att else '',
                 'task': f'Tiếp nhận bệnh nhân, điều phối lịch khám và thu ngân cho {total_patients_today} lượt khám'
-            }
-            for r in receptionists
-        ]
+            })
 
         return Response({
             'date': str(target_date),
@@ -326,7 +336,7 @@ class PayrollRecordViewSet(viewsets.ModelViewSet):
         month = int(request.data.get('month', today.month))
         year = int(request.data.get('year', today.year))
 
-        staff_users = User.objects.filter(role__in=['doctor', 'receptionist'], is_active=True)
+        staff_users = User.objects.filter(role__in=['doctor', 'receptionist'], is_active=True).order_by('role', 'first_name', 'id')
         results = []
 
         for u in staff_users:
@@ -359,7 +369,7 @@ class PayrollRecordViewSet(viewsets.ModelViewSet):
                     status='completed'
                 ).count()
             else:
-                # Lễ tân / Nhân viên: Tính từ dữ liệu chấm ca làm việc thực tế
+                # Lễ tân / Nhân viên: Tính đúng 100% theo dữ liệu chấm ca thực tế đã đăng ký trong tháng
                 attendances = StaffAttendance.objects.filter(
                     user=u,
                     date__year=year,
@@ -369,22 +379,26 @@ class PayrollRecordViewSet(viewsets.ModelViewSet):
                 afternoon_cnt = attendances.filter(session__in=['afternoon', 'full']).count()
                 total_shifts = Decimal(str(morning_cnt + afternoon_cnt))
 
-                # Nếu nhân viên chưa chấm ca ngày nào trong tháng, tính mặc định theo tháng làm việc
                 if total_shifts == Decimal('0'):
-                    total_shifts = Decimal('44.0')
-                    morning_cnt = 22
-                    afternoon_cnt = 22
+                    total_patients = 0
+                else:
+                    morning_dates = list(attendances.filter(session__in=['morning', 'full']).values_list('date', flat=True))
+                    afternoon_dates = list(attendances.filter(session__in=['afternoon', 'full']).values_list('date', flat=True))
+                    q_filter = Q()
+                    if morning_dates:
+                        q_filter |= Q(appointment_date__in=morning_dates, session='morning')
+                    if afternoon_dates:
+                        q_filter |= Q(appointment_date__in=afternoon_dates, session='afternoon')
+                    total_patients = Appointment.objects.filter(
+                        q_filter,
+                        status='completed'
+                    ).count() if q_filter else 0
 
-                total_patients = Appointment.objects.filter(
-                    appointment_date__year=year,
-                    appointment_date__month=month,
-                    status='completed'
-                ).count()
-
+            has_worked = (total_shifts > Decimal('0')) or (total_patients > 0)
             shift_salary = total_shifts * cfg.shift_rate
-            base_sal = cfg.base_salary
+            base_sal = cfg.base_salary if has_worked else Decimal('0')
             comm_amt = total_patients * cfg.commission_per_patient
-            allowance_amt = cfg.allowance
+            allowance_amt = cfg.allowance if has_worked else Decimal('0')
 
             payroll, created = PayrollRecord.objects.get_or_create(
                 user=u,
@@ -407,8 +421,8 @@ class PayrollRecordViewSet(viewsets.ModelViewSet):
                 }
             )
 
-            if not created:
-                # Cập nhật số công và đơn giá mới nhất, giữ nguyên bonus/deduction do admin đã chỉnh sửa
+            if not created and payroll.status != 'paid':
+                # Cập nhật số công và đơn giá mới nhất, giữ nguyên bonus/deduction/note do admin đã chỉnh sửa
                 payroll.total_shifts = total_shifts
                 payroll.morning_shifts = morning_cnt
                 payroll.afternoon_shifts = afternoon_cnt
@@ -433,11 +447,52 @@ class PayrollRecordViewSet(viewsets.ModelViewSet):
             'payrolls': results
         })
 
+    @action(detail=True, methods=['post', 'patch'], url_path='adjust')
+    def adjust(self, request, pk=None):
+        """Admin cập nhật Thưởng thêm và Khấu trừ / Phạt cho bảng lương chưa thanh toán."""
+        payroll = self.get_object()
+        if payroll.status == 'paid':
+            return Response(
+                {'detail': 'Bảng lương này đã chi trả, không thể chỉnh sửa thưởng/khấu trừ.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            bonus_val = Decimal(str(request.data.get('bonus', payroll.bonus)))
+            deduction_val = Decimal(str(request.data.get('deduction', payroll.deduction)))
+        except (InvalidOperation, TypeError, ValueError):
+            return Response({'detail': 'Giá trị thưởng hoặc khấu trừ không hợp lệ.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if bonus_val < Decimal('0') or deduction_val < Decimal('0'):
+            return Response({'detail': 'Số tiền thưởng và khấu trừ/phạt không được âm.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        payroll.bonus = bonus_val
+        payroll.deduction = deduction_val
+        if 'note' in request.data:
+            payroll.note = request.data.get('note', '')
+
+        gross = (
+            payroll.shift_salary
+            + payroll.base_salary
+            + payroll.commission_amount
+            + payroll.allowance
+            + payroll.bonus
+        )
+        payroll.net_salary = max(Decimal('0'), gross - payroll.deduction)
+        payroll.save()
+        return Response(PayrollRecordSerializer(payroll).data)
+
     @action(detail=True, methods=['post'], url_path='mark-paid')
     def mark_paid(self, request, pk=None):
         """Xác nhận đã chi trả lương cho nhân sự"""
         payroll = self.get_object()
-        payment_method = request.data.get('payment_method', 'Chuyển khoản')
+        if payroll.status == 'paid':
+            return Response(
+                {'detail': 'Bảng lương này đã được chi trả trước đó.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        payment_method = (request.data.get('payment_method') or 'Chuyển khoản QR ngân hàng').strip()[:100]
         note = request.data.get('note', '')
 
         payroll.status = 'paid'

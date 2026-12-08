@@ -17,6 +17,7 @@ export const updateSalaryConfig = (id, data) => api.patch(`/schedules/salary-con
 // Bảng tính lương tự động & chi trả
 export const getPayrolls = (params) => api.get('/schedules/payrolls/', { params })
 export const calculatePayroll = (data) => api.post('/schedules/payrolls/calculate/', data)
+export const adjustPayroll = (id, data) => api.post(`/schedules/payrolls/${id}/adjust/`, data)
 export const markPayrollPaid = (id, data) => api.post(`/schedules/payrolls/${id}/mark-paid/`, data)
 
 // Staff Attendance (Chấm ca làm việc cho nhân viên)

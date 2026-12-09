@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 > nul
+set "ROOT_DIR=%~dp0"
 title Khoi Dong He Thong Nha Khoa
 echo ============================================================
 echo   HE THONG QUAN LY VA DAT LICH PHONG KHAM NHA KHOA
@@ -8,10 +9,10 @@ echo   Sinh vien: Le Dinh Nguyen - MSSV: 2251220246
 echo ============================================================
 echo.
 echo Dang khoi dong Backend (Django REST Framework - Port 8000)...
-start "Dental Clinic Backend" cmd /k "cd /d C:\Users\Administrator\dental-clinic\backend && python manage.py runserver 0.0.0.0:8000"
+start "Dental Clinic Backend" cmd /k "cd /d "%ROOT_DIR%backend" && python manage.py runserver 0.0.0.0:8000"
 
 echo Dang khoi dong Frontend (React + Vite - Port 3000)...
-start "Dental Clinic Frontend" cmd /k "cd /d C:\Users\Administrator\dental-clinic\frontend && npm run dev"
+start "Dental Clinic Frontend" cmd /k "cd /d "%ROOT_DIR%frontend" && npm run dev"
 
 echo.
 echo ============================================================
